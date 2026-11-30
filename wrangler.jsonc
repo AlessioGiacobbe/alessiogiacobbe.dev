@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "alessiogiacobbe-dev",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // next/image resizing (the avatar)
+  "images": {
+    "binding": "IMAGES"
+  },
+  "workers_dev": true,
+  // the apex redirects to www in next.config.js
+  "routes": [
+    { "pattern": "alessiogiacobbe.dev", "custom_domain": true },
+    { "pattern": "www.alessiogiacobbe.dev", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}
