@@ -8,10 +8,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 yarn dev        # Start development server
 yarn build      # Production build
 yarn start      # Start production server
+yarn preview    # Build with OpenNext and run it locally in the Workers runtime
+yarn deploy     # Build with OpenNext and deploy to Cloudflare by hand
 yarn lint       # Run ESLint (also runs automatically on pre-commit via Husky)
 ```
 
 There is no test suite — only linting.
+
+Hosted on Cloudflare Workers via `@opennextjs/cloudflare` (`wrangler.jsonc`, `open-next.config.ts`). Workers Builds deploys every push:
+`main` goes to production (alessiogiacobbe.dev, www), other branches get a preview URL (`yarn upload`).
 
 ## Architecture
 
