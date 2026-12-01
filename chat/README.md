@@ -139,10 +139,13 @@ Message ids are in the socket's frames (devtools, Network, WS, `hello` / `msg`).
 
 ## Open questions
 
-- **Moderation.** Nothing is filtered beyond the format: anyone can write or draw anything, and the only tools are the
-  admin delete/clear. Links aren't clickable (plain text), which takes most of the value out of link spam. Options,
-  cheapest first: a word list in `parsePost`; a client-hash ban list kept for a day (the hash rotates daily anyway);
-  holding new messages for approval; Turnstile on connect (a third-party script, so it was left out).
+- **Moderation.** Names and text go through a word list (`rude` in `src/protocol.js`, Italian and English), then Llama Guard 3
+  on Workers AI (`unsafe` in `src/chat.js`, binding `AI` in the site's `wrangler.jsonc`; ~0.2 s, ~400 tokens a post, the free
+  10,000 neurons a day cover ~550 posts). The post is given to it as an assistant's reply, or it reads threats between
+  people as safe; it's weaker in Italian, so plain Italian threats are in the word list. Ignored categories: specialised
+  advice, IP, elections, code. A model error, a timeout (2.5 s) or a used-up allowance lets the post through (fail open).
+  Drawings aren't checked. Links aren't clickable. Left: a client-hash ban list kept for a day; holding new messages
+  for approval; Turnstile on connect (a third-party script, so it was left out).
 - **Who can connect.** Any origin, and any non-browser client. An `Origin` check in `handleChat` would stop other
   sites embedding the room (not scripts); it needs a list that includes the local dev origins.
 - **Workers Free plan** (Durable Objects, per day, reset 00:00 UTC): 100,000 requests (each connect is one; incoming

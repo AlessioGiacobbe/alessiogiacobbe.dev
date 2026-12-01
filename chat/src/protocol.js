@@ -42,11 +42,13 @@ export function unpackDoodle(b64) {
 // Words kept out of the room, Italian and English. Each is matched where a word starts (`*`: anywhere in one), may end
 // the word (`$`), letters may repeat ("cazzzzo"), a space stands for any separators ("porco-dio", "porcodio").
 // The text is read with accents off, leetspeak and Cyrillic look-alikes undone and spaced-out letters joined ("f.u.c.k").
-// ponytail: a list, so it misses new spellings and drawings; a moderation model (Workers AI) can sit behind it if needed
+// A list misses new spellings and drawings: Llama Guard reads the text after it (chat.js, `unsafe`), weaker in Italian, so
+// the plain Italian threats are here too
 const BLOCKED = [
     '*cazz', 'minchi', '*merd', 'stronz', 'puttan', 'troia$', 'troie$', 'zoccol', '*fancul', 'coglion', 'culo$', 'culi$', 'culone',
     'fica$', 'figa$', 'pompin', 'bocchin', 'froci', 'ricchion', 'negro$', 'negri$', 'mongoloid', 'bastard', 'incul',
     'porco dio', 'porca madonna', 'dio cane', 'dio porc', 'madonna puttan', 'porn',
+    'ti ammazzo$', 'vi ammazzo$', 'ti uccido$', 'vi uccido$', 'ti sgozzo$', 'ammazzati$', 'ucciditi$', 'suicidati$',
     '*fuck', 'fck', 'shit$', 'shits$', 'shitty', 'shithead', 'bullshit', 'bitch', 'cunt', 'dick$', 'dickhead', 'cock$', 'cocksuck', 'pussy$', 'asshole', 'arsehole', 'whore',
     'slut', 'twat', 'wanker', 'nigger', 'nigga', 'faggot', 'fag$', 'retard$', 'retarded$', 'kike', 'spic$', 'chink$', 'tranny',
 ];

@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiSend, FiTrash2, FiUsers, FiWifiOff } from 'react-icons/fi';
+import { FiCopy, FiSend, FiTrash2 } from 'react-icons/fi';
 import { LuEraser, LuPencil } from 'react-icons/lu';
 import useTranslation from '../i18n';
 import ScrollPane from './ScrollPane';
 import { DOODLE_W as W, DOODLE_H as H, HISTORY, MAX_TEXT, NICK_MIN, packDoodle, unpackDoodle } from '../chat/src/protocol.js';
 
 // The doodle chat: one shared room. On the top screen (`top`, an element the page gives) its history, newest at the
-// bottom; here, a 128x96 one-bit sheet drawn at 1.5x, a line of text, and who you post as: `nick` (set in the themes
-// view) and your country (the room's, from Cloudflare). Limits and wire format: chat/src/protocol.js; server:
-// chat/src/chat.js. Strings come from `t` (keys under `chat.`, chat/strings.json); `url` defaults to /api/chat on this host.
+// bottom, each message a ruled note with the sender's name and flag on a tab; here, the sheet: ruled, 128x96 one-bit
+// pixels at 2x, its first line for text (the rows under it can't be drawn on), tools on the left, Send / copy / clear on
+// the right. The name (`nick`) is set in the themes view; the country is the room's (Cloudflare). Limits and wire
+// format: chat/src/protocol.js; server: chat/src/chat.js. Strings: `t`, keys under `chat.` (chat/strings.json); `url`
+// defaults to /api/chat on this host.
 
 const INK = [0x33, 0x38, 0x3f];   // --color-ink
-// the sheet's paper: white, a dot every 16 of its pixels like the menu's grid
-const PAPER = 'bg-white bg-[radial-gradient(circle,#c3c7cd_0.6px,transparent_1px)] [image-rendering:pixelated]';
+const TOP = 12;                   // the sheet's first line, for text: doodle rows 0-11 stay blank and aren't shown
+// pen and eraser sizes, in doodle pixels
+const SIZES = { pen: { thin: 1, thick: 2 }, eraser: { thin: 4, thick: 8 } };
 
 // a country's flag (two regional-indicator letters) and its name in the page's language
 const flag = cc => String.fromCodePoint(...[...cc].map(c => 0x1f1a5 + c.charCodeAt(0)));
@@ -34,15 +37,18 @@ function paint(canvas, bits) {
     ctx.putImageData(img, 0, 0);
 }
 
+// a message's doodle below its first line, at 1.5x, on the note's own ruling
 function Doodle({ data, alt }) {
     const src = useMemo(() => {
         const canvas = document.createElement('canvas');
         canvas.width = W;
-        canvas.height = H;
-        paint(canvas, unpackDoodle(data));
+        canvas.height = H - TOP;
+        const ctx = canvas.getContext('2d'), img = ctx.createImageData(W, H);
+        unpackDoodle(data).forEach((on, i) => { if (on) img.data.set([...INK, 255], i * 4); });
+        ctx.putImageData(img, 0, -TOP);
         return canvas.toDataURL();
     }, [data]);
-    return <img src={src} alt={alt} width={W} height={H} className={`block shrink-0 rounded-[3px] border border-[#d5d9de] bg-[length:16px_16px] bg-[position:-8px_-8px] ${PAPER}`} />;
+    return <img src={src} alt={alt} width={W * 1.5} height={(H - TOP) * 1.5} className="block [image-rendering:pixelated]" />;
 }
 
 // today's messages show the time, older ones the day
@@ -101,12 +107,11 @@ function useRoom(url, onEvent) {
 export default function ChatSection({ t, nick, top, url }) {
     const { lang } = useTranslation('index');
     const [messages, setMessages] = useState([]);
-    const [online, setOnline] = useState(0);
-    const [you, setYou] = useState(null);         // your country, as the room sees it
     const [notice, setNotice] = useState(null);   // the room's last "no", for a few seconds
     const [said, setSaid] = useState('');         // the latest message from someone else, for screen readers
     const [text, setText] = useState('');
     const [tool, setTool] = useState('pen');
+    const [size, setSize] = useState('thin');
     const [inked, setInked] = useState(false);
     const [busy, setBusy] = useState(false);      // a post is out, waiting for the room
     const pending = useRef(null), mine = useRef(new Set()), bits = useRef(new Uint8Array(W * H));
@@ -117,9 +122,18 @@ export default function ChatSection({ t, nick, top, url }) {
         paint(canvas.current, bits.current);
         setInked(false);
     };
+    // the latest message onto the sheet, to answer on it
+    const copy = () => {
+        const last = messages.at(-1);
+        if (!last) return;
+        bits.current.set(last.doodle ? unpackDoodle(last.doodle) : new Uint8Array(W * H));
+        paint(canvas.current, bits.current);
+        setInked(!!last.doodle);
+        setText(last.text);
+    };
 
     const [state, send] = useRoom(url, m => {
-        if (m.type === 'hello') { stick.current = true; setMessages(m.messages); setYou(m.cc ?? null); }
+        if (m.type === 'hello') { stick.current = true; setMessages(m.messages); }
         if (m.type === 'msg') {
             const { message } = m;
             if (m.ref && m.ref === pending.current?.ref) {
@@ -135,7 +149,6 @@ export default function ChatSection({ t, nick, top, url }) {
         }
         if (m.type === 'delete') setMessages(list => list.filter(x => x.id !== m.id));
         if (m.type === 'clear') setMessages([]);
-        if (m.type === 'online') setOnline(m.n);
         if (m.type === 'error') {
             if (m.ref === pending.current?.ref) { pending.current = null; setBusy(false); }
             setNotice(t(`chat.error_${['rate', 'nick', 'empty', 'rude'].includes(m.code) ? m.code : 'invalid'}`, { s: m.retry }));
@@ -163,23 +176,23 @@ export default function ChatSection({ t, nick, top, url }) {
         if (pane && stick.current) pane.scrollTop = pane.scrollHeight;
     }, [messages, top]);
 
-    // drawing: pen 2x2, eraser 6x6, stamped along the segment between two pointer events. offsetX/Y are in the
-    // canvas' own box (through the console's 3D transform) but in zoomed pixels, while offsetWidth isn't: Handheld
-    // zooms the screen, so the size is scaled by the zoom of the canvas and its ancestors
+    // drawing: a square of the tool's size stamped along the segment between two pointer events, below the first line.
+    // offsetX/Y are in the canvas' own box (through the console's 3D transform) but in zoomed pixels, while offsetWidth
+    // isn't: Handheld zooms the screen, so the size is scaled by the zoom of the canvas and its ancestors
     useEffect(() => {
         const el = canvas.current;
-        let last = null, size = [W, H];
-        const at = e => [Math.floor((e.offsetX * W) / size[0]), Math.floor((e.offsetY * H) / size[1])];
-        const [from, to, value] = tool === 'pen' ? [0, 2, 1] : [-3, 3, 0];
+        let last = null, box = [W, H];
+        const at = e => [Math.floor((e.offsetX * W) / box[0]), Math.floor((e.offsetY * H) / box[1])];
+        const n = SIZES[tool][size], from = -Math.floor(n / 2), value = tool === 'pen' ? 1 : 0;
         const stamp = (x, y) => {
-            for (let j = Math.max(0, y + from); j < Math.min(H, y + to); j++) {
-                for (let i = Math.max(0, x + from); i < Math.min(W, x + to); i++) bits.current[j * W + i] = value;
+            for (let j = Math.max(TOP, y + from); j < Math.min(H, y + from + n); j++) {
+                for (let i = Math.max(0, x + from); i < Math.min(W, x + from + n); i++) bits.current[j * W + i] = value;
             }
         };
         const stroke = e => {
             const [x, y] = at(e), [x0, y0] = last ?? [x, y];
-            const n = Math.max(Math.abs(x - x0), Math.abs(y - y0), 1);
-            for (let k = 0; k <= n; k++) stamp(Math.round(x0 + ((x - x0) * k) / n), Math.round(y0 + ((y - y0) * k) / n));
+            const steps = Math.max(Math.abs(x - x0), Math.abs(y - y0), 1);
+            for (let k = 0; k <= steps; k++) stamp(Math.round(x0 + ((x - x0) * k) / steps), Math.round(y0 + ((y - y0) * k) / steps));
             last = [x, y];
             paint(el, bits.current);
         };
@@ -188,8 +201,8 @@ export default function ChatSection({ t, nick, top, url }) {
             e.preventDefault();
             el.setPointerCapture(e.pointerId);
             let zoom = 1;
-            for (let n = el; n; n = n.parentElement) zoom *= parseFloat(getComputedStyle(n).zoom) || 1;
-            size = [el.offsetWidth * zoom, el.offsetHeight * zoom];
+            for (let node = el; node; node = node.parentElement) zoom *= parseFloat(getComputedStyle(node).zoom) || 1;
+            box = [el.offsetWidth * zoom, el.offsetHeight * zoom];
             last = null;
             stroke(e);
         };
@@ -209,7 +222,7 @@ export default function ChatSection({ t, nick, top, url }) {
             el.removeEventListener('pointerup', up);
             el.removeEventListener('pointercancel', up);
         };
-    }, [tool]);
+    }, [tool, size]);
 
     const ready = state === 'open' && !busy && nick.length >= NICK_MIN && (text.trim() || inked);
     const submit = e => {
@@ -220,82 +233,68 @@ export default function ChatSection({ t, nick, top, url }) {
         send({ type: 'post', ref: pending.current.ref, nick, text, doodle: inked ? packDoodle(bits.current) : null });
     };
 
-    const status = state === 'open' ? t('chat.online', { n: online }) : t(`chat.${state}`);
-    const shown = notice ?? (state === 'open' ? null : status);
-    const toolBtn = (name, Icon) => (
-        <button type="button" aria-pressed={tool === name} aria-label={t(`chat.${name}`)} title={t(`chat.${name}`)} onClick={() => setTool(name)}
-            className="ds-btn h-7 aria-pressed:border-[var(--ds-ink)] aria-pressed:text-[var(--ds-ink)] aria-pressed:shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)] aria-pressed:[background:linear-gradient(#d3d6da,#fff)]">
-            <Icon size={13} strokeWidth={2.5} aria-hidden="true" />
-        </button>
+    const shown = notice ?? (state === 'open' ? null : t(`chat.${state}`));
+    const pressed = 'aria-pressed:border-[var(--ds-ink)] aria-pressed:text-[var(--ds-ink)] aria-pressed:shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)] aria-pressed:[background:linear-gradient(#d3d6da,#fff)]';
+    const toggle = (label, on, onClick, icon) => (
+        <button type="button" aria-pressed={on} aria-label={label} title={label} onClick={onClick} className={`ds-btn h-[26px] w-6 px-0 ${pressed}`}>{icon}</button>
     );
+    const action = (label, onClick, icon, className = 'h-[26px]', type = 'button', disabled = false) => (
+        <button type={type} onClick={onClick} disabled={disabled} aria-label={label} title={label} className={`ds-btn w-6 px-0 disabled:opacity-50 ${className}`}>{icon}</button>
+    );
+    const dot = px => <span aria-hidden="true" className="block rounded-[1px] bg-current" style={{ width: px, height: px }} />;
 
     const history = (
         <ScrollPane>
-            <ol ref={list} aria-label={t('chat.history')} className="flex min-h-full flex-col justify-end gap-1 p-1.5">
-                {messages.length === 0 && <li className="m-auto px-2 text-center text-[12px] font-bold text-muted">{state === 'open' ? t('chat.empty') : status}</li>}
-                {messages.map(m => (
-                    <li key={m.id} className={`ds-card settle px-1.5 py-1 ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : ''}`}>
-                        <p className="flex items-center gap-1 leading-tight">
-                            <From cc={m.cc} lang={lang} t={t} />
-                            <span className="pixel min-w-0 truncate text-[12px]" style={{ color: `hsl(${hue(m.nick)} 60% 30%)` }}>{m.nick}</span>
-                            <time dateTime={new Date(m.ts).toISOString()} className="num ml-auto shrink-0 text-[10px] font-bold text-muted">{clock(m.ts)}</time>
-                        </p>
-                        {(m.text || m.doodle) && (
-                            <div className="mt-0.5 flex items-start gap-1.5">
-                                {m.doodle && <Doodle data={m.doodle} alt={t('chat.doodle_by', { nick: m.nick })} />}
-                                {m.text && <p className="min-w-0 text-[12px] font-semibold leading-snug [overflow-wrap:anywhere]">{m.text}</p>}
-                            </div>
-                        )}
-                    </li>
-                ))}
+            <ol ref={list} aria-label={t('chat.history')} className="flex min-h-full flex-col justify-end gap-1.5 p-1.5">
+                {messages.length === 0 && <li className="m-auto px-2 text-center text-[12px] font-bold text-muted">{state === 'open' ? t('chat.empty') : t(`chat.${state}`)}</li>}
+                {messages.map(m => {
+                    const h = hue(m.nick);
+                    return (
+                        <li key={m.id} className={`ds-ruled settle overflow-hidden rounded-[4px] border [--rule:18px] ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : 'border-[#9ea3aa]'}`}>
+                            <p className="min-h-[18px] text-[12px] font-semibold leading-[18px] [overflow-wrap:anywhere]">
+                                <span className="float-left mr-1.5 flex h-[17px] items-center gap-1 rounded-br-[6px] border-b border-r px-1" style={{ background: `hsl(${h} 70% 94%)`, borderColor: `hsl(${h} 35% 70%)` }}>
+                                    <From cc={m.cc} lang={lang} t={t} />
+                                    <span className="pixel text-[12px] leading-none" style={{ color: `hsl(${h} 60% 30%)` }}>{m.nick}</span>
+                                </span>
+                                <time dateTime={new Date(m.ts).toISOString()} className="num float-right px-1 text-[10px] font-bold text-muted">{clock(m.ts)}</time>
+                                {m.text}
+                            </p>
+                            {m.doodle && <Doodle data={m.doodle} alt={t('chat.doodle_by', { nick: m.nick })} />}
+                        </li>
+                    );
+                })}
             </ol>
         </ScrollPane>
     );
 
-    // the sheet, its tools on the left, who you are and Send on the right, the line of text under them
     return (
         <>
             {top && createPortal(history, top)}
             <p aria-live="polite" className="visually-hidden">{said}</p>
 
-            <form onSubmit={submit} className="grid min-h-0 flex-1 grid-cols-[28px_194px_minmax(0,1fr)] content-center gap-x-1.5 gap-y-1 px-2 py-1">
+            <form onSubmit={submit} className="flex min-h-0 flex-1 items-center justify-center gap-[3px] px-1">
                 <div role="group" aria-label={t('chat.tools')} className="flex flex-col gap-1">
-                    {toolBtn('pen', LuPencil)}
-                    {toolBtn('eraser', LuEraser)}
-                    <button type="button" onClick={wipe} disabled={!inked} aria-label={t('chat.clear')} title={t('chat.clear')} className="ds-btn h-7 disabled:opacity-50">
-                        <FiTrash2 size={12} strokeWidth={2.5} aria-hidden="true" />
-                    </button>
+                    {toggle(t('chat.pen'), tool === 'pen', () => setTool('pen'), <LuPencil size={13} strokeWidth={2.5} aria-hidden="true" />)}
+                    {toggle(t('chat.eraser'), tool === 'eraser', () => setTool('eraser'), <LuEraser size={13} strokeWidth={2.5} aria-hidden="true" />)}
+                    {toggle(t('chat.thick'), size === 'thick', () => setSize('thick'), dot(8))}
+                    {toggle(t('chat.thin'), size === 'thin', () => setSize('thin'), dot(4))}
                 </div>
 
-                <div className="relative rounded-[3px] border border-[#9ea3aa] shadow-[0_1px_0_#fff]">
+                <div className="ds-ruled relative h-[194px] w-[258px] shrink-0 overflow-hidden rounded-[4px] border border-[#9ea3aa] [--rule:24px]">
                     <canvas ref={canvas} width={W} height={H} role="img" aria-label={t('chat.canvas')}
-                        className={`block h-[144px] w-[192px] cursor-crosshair touch-none rounded-[2px] bg-[length:24px_24px] bg-[position:-12px_-12px] ${PAPER}`} />
-                    <p role="status" className="pointer-events-none absolute inset-x-1 top-1 text-center">
-                        {shown && <span className="settle inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1 text-[10px] font-bold leading-4 text-[#3a4048]">{shown}</span>}
-                    </p>
-                </div>
-
-                <div className="flex min-w-0 flex-col gap-1">
-                    <p className="text-[10px] font-bold leading-tight text-muted">{t('chat.you')}</p>
-                    <p title={t('chat.rename')} className="flex min-w-0 items-start gap-1 leading-tight">
-                        <From cc={you} lang={lang} t={t} />
-                        <span className="pixel min-w-0 text-[12px] [overflow-wrap:anywhere]" style={{ color: nick ? `hsl(${hue(nick)} 60% 30%)` : undefined }}>{nick || '…'}</span>
-                    </p>
-                    <span className="ds-chip pixel mt-0.5 self-start gap-0.5 text-[11px] text-[#3c4148]">
-                        {state === 'open' ? <FiUsers size={9} strokeWidth={3} aria-hidden="true" /> : state === 'offline' ? <FiWifiOff size={9} strokeWidth={3} aria-hidden="true" /> : <span aria-hidden="true" className="blink">·</span>}
-                        <span aria-hidden="true" className="num">{state === 'open' ? online : ''}</span>
-                        <span className="visually-hidden">{status}</span>
-                    </span>
-                    <button type="submit" disabled={!ready} className="ds-btn pixel mt-auto h-9 flex-col gap-0 text-[12px] disabled:opacity-50">
-                        <FiSend size={13} strokeWidth={2.5} aria-hidden="true" />{t('chat.send')}
-                    </button>
-                </div>
-
-                <div className="col-span-2 col-start-2 flex items-center gap-1">
+                        className="absolute inset-0 h-[192px] w-[256px] cursor-crosshair touch-none [image-rendering:pixelated]" />
                     <input value={text} onChange={e => setText(e.target.value)} maxLength={MAX_TEXT} placeholder={t('chat.placeholder')}
                         aria-label={t('chat.message')} enterKeyHint="send" autoComplete="off"
-                        className="h-[22px] min-w-0 flex-1 rounded-[3px] border border-[#6f757d] bg-white px-1.5 text-[12px] font-semibold focus:border-[var(--ds-ink)] focus:outline-none focus:shadow-[0_0_0_1px_var(--ds-accent)]" />
-                    <span aria-hidden="true" className="num w-6 shrink-0 text-right text-[10px] font-bold text-muted">{MAX_TEXT - text.length}</span>
+                        className="absolute inset-x-0 top-0 h-[23px] bg-transparent px-2 text-[13px] font-semibold placeholder:text-[#9ea3aa] focus:shadow-[inset_0_-2px_0_var(--ds-accent)] focus:outline-none" />
+                    <p role="status" className="pointer-events-none absolute inset-x-1 bottom-1.5 text-center">
+                        {shown && <span className="settle inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1.5 text-[11px] font-bold leading-5 text-[#3a4048]">{shown}</span>}
+                    </p>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                    {action(t('chat.send'), undefined, <FiSend size={13} strokeWidth={2.5} aria-hidden="true" />, 'h-[60px]', 'submit', !ready)}
+                    {action(t('chat.copy'), copy, <FiCopy size={12} strokeWidth={2.5} aria-hidden="true" />, 'h-[26px]', 'button', !messages.length)}
+                    {action(t('chat.clear'), () => { wipe(); setText(''); }, <FiTrash2 size={12} strokeWidth={2.5} aria-hidden="true" />, 'h-[26px]', 'button', !inked && !text)}
                 </div>
             </form>
         </>

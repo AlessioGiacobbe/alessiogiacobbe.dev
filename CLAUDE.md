@@ -16,8 +16,9 @@ There is no test suite — only linting.
 Hosted on Cloudflare Workers (`wrangler.jsonc`): the static `dist/` as Workers Static Assets, with `worker/index.js` in front of every
 request (apex → www 308, `/` → `/it` 307 for browsers preferring Italian unless the `lang` cookie says otherwise, immutable caching for `/assets/*`).
 `/api/chat` goes to the visitors' chat: a Durable Object (`ChatRoom`, binding `CHAT_ROOM`, from `chat/src/chat.js`) holding one room's
-WebSockets and history (SQLite storage). Wire format, limits and moderation (a word list in `chat/src/protocol.js`, admin deletes with the
-`CHAT_ADMIN_TOKEN` secret) are in `chat/README.md`. In `yarn dev` Vite proxies `/api/chat` to the chat's own Worker: `cd chat && npm run dev`.
+WebSockets and history (SQLite storage). Wire format, limits and moderation (a word list in `chat/src/protocol.js`, then Llama Guard on
+Workers AI, binding `AI`, real model and billed even under `wrangler dev`; admin deletes with the `CHAT_ADMIN_TOKEN` secret) are in
+`chat/README.md`. In `yarn dev` Vite proxies `/api/chat` to the chat's own Worker: `cd chat && npm run dev`.
 
 ## Architecture
 
@@ -57,7 +58,8 @@ pages/index.js           — `view` (menu / projects / work / chat / stack / the
   └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
         ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
         ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
-        ├── ChatSection  — the chat (lazy-loaded): a 128x96 drawing sheet at 1.5x, a line of text; replaces ScrollPane
+        ├── ChatSection  — the chat (lazy-loaded): a ruled sheet (128x96 pixels at 2x, text on its first line), tools on the
+        │                  left, send / copy / clear on the right; replaces ScrollPane and the title bar
         └── TopicIcon    — icon registry (react-icons)
 ```
 

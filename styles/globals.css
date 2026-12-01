@@ -136,6 +136,8 @@
   .ds-swatch { box-shadow: 0 1px 0 rgb(0 0 0 / 0.12); }
   .ds-swatch[aria-checked="true"], .ds-swatch:hover, .ds-swatch:focus { box-shadow: 0 0 0 1.5px var(--ds-accent); }
   .ds-swatch[aria-checked="true"]::before { opacity: 1; animation: cursor 700ms ease-in-out infinite alternate; }
+  /* ruled paper (the chat's sheet and notes): white, a line every --rule px in a tint of the menu colour */
+  .ds-ruled { --rule: 24px; background: #fff repeating-linear-gradient(transparent 0 calc(var(--rule) - 1px), color-mix(in srgb, var(--ds-accent) 30%, #fff) 0 var(--rule)); }
   .ds-card { border: 1px solid #b7bcc3; border-radius: 7px; background: #fff; padding: 6px 8px; box-shadow: 0 1px 1px rgb(0 0 0 / 0.08); }
 
   /* dialogue box under the head, tail pointing up at it; pops in again every time the topic changes */
