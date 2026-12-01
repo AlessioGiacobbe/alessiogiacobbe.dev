@@ -219,13 +219,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 img.src = src;
             });
             // everything downloads at once (the model is preloaded by _document.js), three.js included
-            const [THREE, { CSS3DRenderer, CSS3DObject }, { GLTFLoader }, { MeshoptDecoder }, { mergeVertices, mergeGeometries }, { GTAOPass }, data, logos, , glb, face] = await Promise.all([
+            const [THREE, { CSS3DRenderer, CSS3DObject }, { GLTFLoader }, { MeshoptDecoder }, { mergeVertices, mergeGeometries }, data, logos, , glb, face] = await Promise.all([
                 import('three'),
                 import('three/examples/jsm/renderers/CSS3DRenderer.js'),
                 import('three/examples/jsm/loaders/GLTFLoader.js'),
                 import('three/examples/jsm/libs/meshopt_decoder.module.js'),   // the model is meshopt-compressed
                 import('three/examples/jsm/utils/BufferGeometryUtils.js'),
-                import('three/examples/jsm/postprocessing/GTAOPass.js'),
                 fetch('/head.json').then(r => r.json()),
                 Promise.all(live.current.cardInfo.map(c => (c.logo ? image(c.logo) : null))),
                 document.fonts.load(`900 40px ${fonts.body}`).catch(() => {}),
@@ -305,7 +304,16 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             scene.add(sun, lamp, rim, sky);
 
             // the source materials are Cycles diffuse/glossy mixes glTF can't carry: rebuilt here by name, one set per console.
-            // Satin plastic under a soft clear coat, coloured by paint(); the consoles in the row are off (LED dark)
+            // Satin plastic under a soft clear coat, coloured by paint(); the consoles in the row are off (LED dark).
+            // Ambient occlusion is baked into the model (scripts/export_ds.py): the creases (buttons in their holes, the hinge,
+            // the seam round the lid) darken the way they do under real light. Its map holds the lid open in R and shut in G,
+            // mixed by `aoOpen` (the lid's angle, 0 shut to 1 open; the row stays shut), and multiplies the final colour
+            const deviceOpen = { value: 1 };
+            const occlude = open => shader => {
+                shader.uniforms.aoOpen = open;
+                shader.fragmentShader = 'uniform float aoOpen;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', '')
+                    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tvec2 ao = texture2D(aoMap, vAoMapUv).rg;\n\tgl_FragColor.rgb *= mix(1.0, mix(ao.g, ao.r, aoOpen), aoMapIntensity);');
+            };
             const dress = (root, on) => {
                 const set = {
                     // a soft sheen at grazing angles: moulded toy plastic rather than a CG surface
@@ -316,6 +324,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     screen: new THREE.MeshPhysicalMaterial({ color: '#060709', roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02 }),
                     lights: new THREE.MeshBasicMaterial({ color: on ? '#46ff2e' : '#1f2a1f', toneMapped: false }),
                 };
+                const open = on ? deviceOpen : { value: 0 };
+                for (const m of Object.values(set)) { m.aoMap = aoMap; m.onBeforeCompile = occlude(open); }
                 root.traverse(o => { if (o.isMesh && set[o.material.name]) o.material = set[o.material.name]; });
                 return set;
             };
@@ -327,12 +337,22 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
             const model = gltf.scene;
             // the export's normals give each corner the plain average of its faces, so a big face and a thin bevel weigh
-            // the same and the light shows the face's triangle diagonal. Recomputed weighted by area: big faces stay even
+            // the same and the light shows the face's triangle diagonal. Recomputed weighted by area: big faces stay even.
+            // The occlusion map's UVs are left out of the merge (their seams would split the normals), and the normals are
+            // carried back onto the model's own vertices: mergeVertices keeps the corners in order
+            let aoMap = null;
             model.traverse(o => {
                 if (!o.isMesh) return;
-                o.geometry.deleteAttribute('normal');
-                o.geometry = mergeVertices(o.geometry);
-                o.geometry.computeVertexNormals();
+                aoMap ??= o.material.aoMap;
+                const g = o.geometry, uv = g.getAttribute('uv');
+                g.deleteAttribute('normal');
+                g.deleteAttribute('uv');
+                const merged = mergeVertices(g);
+                merged.computeVertexNormals();
+                const from = merged.getAttribute('normal').array, to = new Float32Array(g.getAttribute('position').count * 3);
+                for (let i = 0; i < g.index.count; i++) to.set(from.subarray(merged.index.getX(i) * 3, merged.index.getX(i) * 3 + 3), g.index.getX(i) * 3);
+                g.setAttribute('normal', new THREE.BufferAttribute(to, 3));
+                g.setAttribute('uv', uv);
             });
             // copies made before the screens are attached: the row of consoles, and the depth-only one for the top layer
             const twinModels = live.current.shells.map(() => model.clone(true));
@@ -442,27 +462,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 return { group, twin, shadow: makeShadow(scene) };
             });
 
-            // ambient occlusion: the creases (buttons in their holes, the hinge, the seam round the lid) darken the way they
-            // do under real light. GTAOPass only works it out from the scene's depth and normals (its own output is off);
-            // `aoQuad` multiplies it over the frame. The flat shadows on the room are left out of it
-            const ao = new GTAOPass(scene, camera, 1, 1);
-            ao.output = GTAOPass.OUTPUT.Off;
-            ao.updateGtaoMaterial({ radius: 0.35, distanceFallOff: 1, thickness: 1, scale: 1, samples: 24 });
-            ao.updatePdMaterial({ radius: 12, samples: 24 });
-            const aoQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-                vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-                fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = vec4(mix(vec3(1.0), texture2D(map, vUv).rgb, 0.8), 1.0); }',
-                uniforms: { map: { value: ao.pdRenderTarget.texture } },
-                blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
-                blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthTest: false, depthWrite: false,
-            }));
-            aoQuad.frustumCulled = false;
-            const aoScene = new THREE.Scene().add(aoQuad);
-            const flats = [shadow, ...twins.map(t => t.shadow)];
-            // it's only worked out inside the consoles' box on screen (`aoRect`): outside there's only the room, which it
-            // leaves white. Its targets are cleared whole first (with GTAOPass's colours), so the box's edges see the room there
-            const aoTargets = [[ao.normalRenderTarget, 0x7777ff], [ao.gtaoRenderTarget, 0xffffff], [ao.pdRenderTarget, 0xffffff]];
-            const aoBox = new THREE.Box3(), aoRect = new THREE.Vector4(), corner = new THREE.Vector3(), clearColor = new THREE.Color(), area = [0, 0, 0, 0];
+            const corner = new THREE.Vector3(), area = [0, 0, 0, 0];
             // a box's extent on the view (w x h pixels from the bottom left) into r: [x0, y0, x1, y1], or x0 > x1 when empty
             const onView = (b, r, w, h) => {
                 r[0] = r[1] = Infinity; r[2] = r[3] = -Infinity;
@@ -593,7 +593,6 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 camera.position.set(0, 0, h / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
                 camera.updateProjectionMatrix();
                 for (const r of [gl, css, pen]) r.setSize(w, h);
-                ao.setSize(w, h);   // at 1x: occlusion is soft anyway
                 // the backdrop's pixels: about 240 rows to the view, whatever its size
                 const rows = 240, cols = Math.round((rows * w) / h);
                 bgTarget.setSize(cols, rows);
@@ -778,19 +777,17 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
             let dt = 0;
 
-            // adaptive quality: while frames come too slowly (two 1.5 s windows under 50/s) it steps down, sharpness first,
-            // then the occlusion; with room to spare (three over 57/s) it steps back up. A step down that doesn't help (the
+            // adaptive quality: while frames come too slowly (two 1.5 s windows under 50/s) it steps the sharpness
+            // down; with room to spare (three over 57/s) it steps back up. A step down that doesn't help (the
             // rate is capped, or the time goes elsewhere) is undone and not tried again; one needed soon after a step up
             // makes that level the ceiling
             const sharp = Math.min(2, Math.max(1.5, window.devicePixelRatio));
-            const levels = [[sharp, true], [Math.min(sharp, 1.5), true], [Math.min(sharp, 1.5), false], [Math.min(sharp, 1.25), false], [1, false]]
-                .filter(([r, o], i, all) => i === 0 || r !== all[i - 1][0] || o !== all[i - 1][1]);
-            let level = 0, top = 0, bottom = levels.length - 1, raised = -Infinity, probe = 0, slow = 0, fast = 0, frames = 0, since = 0, aoOn = true;
+            const levels = [sharp, Math.min(sharp, 1.5), Math.min(sharp, 1.25), 1].filter((r, i, all) => i === 0 || r !== all[i - 1]);
+            let level = 0, top = 0, bottom = levels.length - 1, raised = -Infinity, probe = 0, slow = 0, fast = 0, frames = 0, since = 0;
             const setLevel = (n, now) => {
                 if (n < level) raised = now;
                 level = n;
-                aoOn = levels[n][1];
-                for (const r of [gl, pen]) r.setPixelRatio(levels[n][0]);
+                for (const r of [gl, pen]) r.setPixelRatio(levels[n]);
                 resize();
             };
             const govern = (now, gap) => {
@@ -1130,39 +1127,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 gl.setRenderTarget(null);
                 gl.clear();
                 gl.render(blitScene, bgCamera);
+                deviceOpen.value = THREE.MathUtils.clamp(lid.rotation.x / OPEN, 0, 1);
                 gl.render(scene, camera);
-
-                // the box: the consoles in view, projected, with a margin for the denoise's reach (12px) and rounding
-                aoBox.makeEmpty();
-                if (device.visible) aoBox.expandByObject(device);
-                for (const t of twins) if (t.group.visible) aoBox.expandByObject(t.group);
-                const { width: aw, height: ah } = ao.pdRenderTarget;
-                const a = onView(aoBox, area, aw, ah);
-                const x0 = Math.max(0, Math.floor(a[0] - 16)), y0 = Math.max(0, Math.floor(a[1] - 16));
-                const x1 = Math.min(aw, Math.ceil(a[2] + 16)), y1 = Math.min(ah, Math.ceil(a[3] + 16));
-                if (aoOn && x1 > x0 && y1 > y0) {
-                    aoRect.set(x0, y0, x1 - x0, y1 - y0);
-                    gl.getClearColor(clearColor);
-                    const clearAlpha = gl.getClearAlpha();
-                    for (const [target, colour] of aoTargets) {
-                        target.scissorTest = false;
-                        gl.setRenderTarget(target);
-                        gl.setClearColor(colour, 1);
-                        gl.clear();
-                        target.scissor.copy(aoRect);
-                        target.scissorTest = true;
-                    }
-                    gl.setClearColor(clearColor, clearAlpha);
-                    for (const f of flats) { f.userData.seen = f.visible; f.visible = false; }
-                    ao.render(gl, null, null);
-                    for (const f of flats) f.visible = f.userData.seen;
-                    gl.setRenderTarget(null);
-                    gl.setScissor(aoRect);
-                    gl.setScissorTest(true);
-                    gl.render(aoScene, bgCamera);
-                    gl.setScissorTest(false);
-                }
-                gl.render(cardScene, camera);   // over the occlusion, against the device's depth still in the buffer
+                gl.render(cardScene, camera);   // against the device's depth still in the buffer
                 css.render(scene, camera);
 
                 if (ink || inked) pen.clear();
@@ -1200,7 +1167,6 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 });
                 rt.dispose();
                 bgTarget.dispose();
-                ao.dispose();
                 env.dispose();
                 pmrem.dispose();
                 gl.dispose();

@@ -41,11 +41,11 @@ interpolated (not cross-faded), and each layer's phases advance on the CPU at th
 Don't use EarthBound's (or any game's) actual backgrounds: they're ROM art. Shadows are a blurred texture on a plane behind each console and card.
 The plastic gets its look from reflections: `studio()` in Handheld.js paints a small equirect panorama (sky gradient, three soft lights) used as the environment map.
 To read as a photographed object rather than a render: a warm `lamp` (point light, so its light falls off across the console), a cool `rim`
-from behind, a hemisphere light; ambient occlusion from GTAOPass, computed only (its output is off) and multiplied over the device canvas by
-`aoQuad` (the flat shadows are hidden while it runs), only inside the consoles' box on screen (`aoRect`: outside it there's only the room,
-which it leaves white, so the result is the same as a full pass); a sheen on the shell; a grain bump on the cards' plastic; film grain and a vignette
-over the whole page (`body::after`, `html::after`).
-Normals are rebuilt after `mergeVertices` (area-weighted): the exported ones leave diagonal shading seams on the shell.
+from behind, a hemisphere light; ambient occlusion baked into the model (a 512x512 map, lid open in R and shut in G, mixed by the lid's
+angle in `occlude`, multiplying the final colour: about half the frame time of the screen-space pass it replaced); a sheen on the shell;
+a grain bump on the cards' plastic; film grain and a vignette over the whole page (`body::after`, `html::after`).
+Normals are rebuilt after `mergeVertices` (area-weighted): the exported ones leave diagonal shading seams on the shell. The occlusion's UVs
+are left out of that merge (their seams would split the normals) and the normals are copied back onto the model's own vertices.
 On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch, the on-screen power button or (when shut) a click anywhere toggle it.
 It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`).
 The top screen shows the head and the dialogue box; the bottom screen is the "game": a menu that opens one view at a time. B (or Esc) goes back.
@@ -75,7 +75,7 @@ in the job's `color`, the `logo` (the company's own, under public/logos/, taken 
 shuts the lid, tips the console's back edge towards the card, pops the old card out, slides the new one into Slot-1 (`SLOT`, the base's back edge), sits up, opens.
 On its way to the slot a card turns over on its long side (label down, contacts first, as in a real DS Lite), and back when it comes out.
 The work view then shows that job; `Eject` empties the slot. Cards and their shadows are drawn on the device canvas (`cardScene`, after the
-occlusion) and move to the top canvas (`penScene`), above the DOM screens, only while over a screen that shows; that canvas
+consoles) and move to the top canvas (`penScene`), above the DOM screens, only while over a screen that shows; that canvas
 also draws the device as depth only (`ghost`), so a card can go behind it or into the slot. A pointerdown on a card is taken in the capture phase (and its click swallowed).
 
 ### Themes and consoles
@@ -98,7 +98,7 @@ Each <Screen>'s wrapper div is its "home" and must stay its only child (Handheld
 Layers, bottom to top: device canvas (WebGL: backdrop, consoles, cards), screens (DOM), top canvas (WebGL: depth-only device, a card over a screen).
 The top canvas is drawn only while a card is on it (`inked`); otherwise it's cleared once and left.
 The cards' shaders and textures are prepared on both canvases right after the first frame (`compileAsync`, `initTexture`), so the work view doesn't stall.
-Quality adapts (`govern` in the tick): under 50 fps it steps down the pixel ratio, then drops the occlusion; it steps back up with room to spare,
+Quality adapts (`govern` in the tick): under 50 fps it steps down the pixel ratio; it steps back up with room to spare,
 and undoes a step that didn't help (a capped rate).
 The DOM can't be occluded by WebGL, so the screens fade out (and go `inert`) before the lid moves.
 Until the scene draws its first frame (`onReady`), the page shows a "Powering on" chip (`loading`).
@@ -107,7 +107,7 @@ Without WebGL (`onFail`) the two screens stay in the page, stacked flat.
 ### The model
 
 `public/ds.glb` (preloaded by `index.html`, fetched alongside three.js) is exported from a purchased DS Lite model (`project_main.blend`, not in the repo) by `scripts/export_ds.py`
-(run it with Blender: command in its docstring). Node names are the contract with Handheld.js: `base`, `lid` (origin on the hinge,
+(run it with Blender: command in its docstring; it also bakes the occlusion map with Cycles, about a minute on the GPU). Node names are the contract with Handheld.js: `base`, `lid` (origin on the hinge,
 rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|start|select`, `screen_bottom`, `screen_top`.
 Materials are rebuilt in Handheld.js by their Blender names (`Material`, `back`, `button`, `button_text`, `screen`, `lights`).
 Leave the model's own markings (labels, lid emblem) as they are.
