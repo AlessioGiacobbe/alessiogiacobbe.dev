@@ -1,55 +1,289 @@
-import Hero from '../components/Hero';
-import StackSection from '../components/StackSection';
-import WorkSection from '../components/WorkSection';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useTranslation from '../i18n';
+import { FiMail, FiFileText, FiGithub, FiPower, FiChevronLeft, FiFolder, FiBriefcase, FiLayers, FiZap, FiAtSign, FiGlobe, FiDroplet, FiUpload, FiMessageSquare } from 'react-icons/fi';
+import Handheld from '../components/Handheld';
+import SpeechBubble from '../components/SpeechBubble';
 import ProjectsSection from '../components/ProjectsSection';
-import Footer from '../components/Footer';
-import ThemeToggle from '../components/ThemeToggle';
-import Link from 'next/link';
+import WorkSection, { JOBS, cardLabel } from '../components/WorkSection';
+import StackSection from '../components/StackSection';
+import ScrollPane from '../components/ScrollPane';
+import ThemesSection, { DEFAULT_THEME, DEFAULT_SHELL, THEMES, SHELLS, paint } from '../components/ThemesSection';
+import { BACKDROPS, DEFAULT_BACKDROP } from '../components/backdrop';
+
+// the chat loads when it's opened, not with the page
+const ChatSection = lazy(() => import('../components/ChatSection'));
 
 const EMAIL = 'giacobbealessio@gmail.com';
 const GITHUB = 'https://github.com/AlessioGiacobbe';
 const CV = '/Alessio Giacobbe CV.pdf';
 
+// A screen is laid out at 320x240 (a handheld's 4:3, DS-menu style); Handheld adopts the outer div into the 3D model
+// and zooms the inner one to fit. Without WebGL both screens stay here, stacked flat.
+// The wrapper div is the screen's home: keep it its only child.
+function Screen({ screenRef, className = '', children }) {
+    return (
+        <div>
+            <div ref={screenRef} className="w-[min(480px,calc(100vw-2rem))]">
+                <div className={`ds relative flex aspect-[4/3] w-full flex-col overflow-hidden ${className}`}>{children}</div>
+            </div>
+        </div>
+    );
+}
+
+// status-bar clock: client only, so the server never renders a stale time
+function Clock() {
+    const [now, setNow] = useState(null);
+    useEffect(() => {
+        const tick = () => setNow(new Date());
+        tick();
+        const id = setInterval(tick, 15000);
+        return () => clearInterval(id);
+    }, []);
+    if (!now) return null;
+    const pad = n => String(n).padStart(2, '0');
+    return <span className="num">{pad(now.getHours())}:{pad(now.getMinutes())}&ensp;{pad(now.getDate())}/{pad(now.getMonth() + 1)}</span>;
+}
+
+// the status bar's battery is the host's: four bars, red when low, a bolt while charging (full where unsupported)
+function Battery({ t }) {
+    const [state, setState] = useState(null);
+    useEffect(() => {
+        let battery;
+        const update = () => setState({ level: battery.level, charging: battery.charging });
+        navigator.getBattery?.().then(b => {
+            battery = b;
+            update();
+            b.addEventListener('levelchange', update);
+            b.addEventListener('chargingchange', update);
+        }).catch(() => {});
+        return () => {
+            battery?.removeEventListener('levelchange', update);
+            battery?.removeEventListener('chargingchange', update);
+        };
+    }, []);
+    const level = state?.level ?? 1;
+    const bars = Math.max(1, Math.ceil(level * 4));
+    return (
+        <span className="ds-chip gap-0.5" role="img" aria-label={t('battery', { level: Math.round(level * 100) })}>
+            {state?.charging && <FiZap size={9} strokeWidth={3} />}
+            <span className={`ds-battery ${bars === 1 && !state?.charging ? 'low' : ''}`}>
+                {[0, 1, 2, 3].map(i => <span key={i} className={i < bars ? 'on' : ''} />)}
+            </span>
+        </span>
+    );
+}
+
+const SHELL_NAMES = Object.keys(SHELLS), SHELL_LIST = Object.values(SHELLS);
+
+// a press on the device behind an action on the page (Handheld moves the button)
+const press = (name, dir) => window.dispatchEvent(new CustomEvent('ds-press', { detail: { name, dir } }));
+
+function Contacts({ t }) {
+    return (
+        <div className="flex flex-col gap-2 p-2">
+            <p className="ds-card settle text-[0.8125rem] font-semibold leading-snug">{t('hero_sub')}</p>
+            <div className="ds-card settle" style={{ '--i': 1 }}>
+                <p className="text-xs font-bold text-muted">{t('contact_lead')}</p>
+                <a href={`mailto:${EMAIL}`} className="mt-0.5 block text-[0.9375rem] font-black text-[var(--ds-ink)] [overflow-wrap:anywhere] hover:underline">{EMAIL}</a>
+            </div>
+            <div className="settle grid grid-cols-3 gap-2" style={{ '--i': 2 }}>
+                <a href={`mailto:${EMAIL}`} className="ds-panel ds-tile"><FiMail size={18} />{t('email_me')}</a>
+                <a href={CV} download className="ds-panel ds-tile"><FiFileText size={18} />CV</a>
+                <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiGithub size={18} />GitHub</a>
+            </div>
+            <p className="settle text-center text-[0.6875rem] font-semibold text-muted" style={{ '--i': 3 }}>
+                {t('footer_developed_by')} · <a href="https://github.com/AlessioGiacobbe/alessiogiacobbe.dev" className="underline">{t('source')}</a>
+            </p>
+        </div>
+    );
+}
+
 export default function Home() {
+    const { t, lang, switchTo } = useTranslation('index');
+    const top = useRef(null);
+    const bottom = useRef(null);
+    const [view, setView] = useState('menu');
+    const [open, setOpen] = useState(true);
+    const [talking, setTalking] = useState(false);
+    const [noGL, setNoGL] = useState(false);
+    const [ready, setReady] = useState(false);          // the 3D scene is loaded and drawing
+    const [theme, setTheme] = useState(DEFAULT_THEME);
+    const [shell, setShell] = useState(DEFAULT_SHELL);
+    const [backdrop, setBackdrop] = useState(DEFAULT_BACKDROP);
+    const [card, setCard] = useState(-1);   // the job whose card is in the console
+    const [browsing, setBrowsing] = useState(false);   // picking a console in the carousel (themes view)
+    const [centre, setCentre] = useState(0);           // the console in the carousel's middle
+    const years = new Date().getFullYear() - 2019;
+    const job = JOBS[card];
+    const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
+    const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title))), [t]);
+    const shellNames = useMemo(() => SHELL_NAMES.map(name => t(`colors.${name}`)), [t]);
+    const go = useCallback(key => { press('btn_a'); setView(key); }, []);
+    // a card goes in (dropped on the console, or tapped in the list): its story opens on the screens
+    const insert = useCallback(i => { press('btn_a'); setCard(i); setView('work'); setOpen(true); }, []);
+    const back = useCallback(() => { press('btn_b'); setView('menu'); }, []);
+    const toggle = useCallback(() => { press('power'); setOpen(o => !o); }, []);
+    // the cursor: the d-pad moves it over the screen's panels, A picks the one it's on
+    const step = useCallback(by => {
+        const items = [...bottom.current.querySelectorAll('.ds-panel')];
+        const i = items.indexOf(document.activeElement);
+        items[i < 0 ? 0 : (i + by + items.length) % items.length]?.focus();
+    }, []);
+    const button = useCallback((name, dir) => {
+        if (name === 'btn_b') setView('menu');
+        if (name === 'btn_a' && bottom.current.contains(document.activeElement)) document.activeElement.click();
+        if (name === 'dpad') step(dir === 'up' || dir === 'left' ? -1 : 1);
+        if (name === 'btn_start') setView('menu');
+        if (name === 'btn_select') setView('themes');
+    }, [step]);
+
+    // the favourite colour and the console's colour are remembered on this device
+    useEffect(() => {
+        try {
+            const saved = [localStorage.getItem('ds-theme'), localStorage.getItem('ds-shell'), localStorage.getItem('ds-backdrop')];
+            if (THEMES[saved[0]]) setTheme(saved[0]);
+            if (SHELLS[saved[1]]) setShell(saved[1]);
+            if (saved[2] in BACKDROPS) setBackdrop(saved[2]);
+        } catch {}
+    }, []);
+    useEffect(() => paint(theme), [theme]);
+    const pick = (key, set) => name => {
+        press('btn_a');
+        set(name);
+        try { localStorage.setItem(key, name); } catch {}
+    };
+    // a console picked in the carousel: it zooms in and opens
+    const pickShell = useCallback(i => {
+        setShell(SHELL_NAMES[i]);
+        setBrowsing(false);
+        try { localStorage.setItem('ds-shell', SHELL_NAMES[i]); } catch {}
+    }, []);
+
+    useEffect(() => {
+        // the keyboard plays the buttons too: arrows are the d-pad, Enter is A, Esc is B
+        const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+        const onKey = e => {
+            if (e.target.closest?.('input, textarea')) return;   // typing (the chat) is just typing
+            // browsing consoles: arrows move the carousel, Enter picks, Esc puts it back as it was
+            if (browsing) {
+                if (e.key === 'Escape') setBrowsing(false);
+                if (e.key === 'Enter') { e.preventDefault(); pickShell(centre); }
+                if (ARROWS[e.key]) { e.preventDefault(); press('dpad', ARROWS[e.key]); }
+                return;
+            }
+            if (e.key === 'Escape') { press('btn_b'); setView('menu'); }
+            if (e.key === 'Enter') press('btn_a');
+            const dir = ARROWS[e.key];
+            if (!dir) return;
+            press('dpad', dir);
+            // on the menu the arrows move the cursor; elsewhere they keep scrolling
+            if (bottom.current.querySelector('.ds-slot')) { e.preventDefault(); button('dpad', dir); }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [button, browsing, centre, pickShell]);
+
+    // the system menu: a long slot panel, two app panels side by side, a second slot, small icons at the bottom
+    const panel = (key, className, children, i) => (
+        <button type="button" onClick={() => go(key)} className={`ds-panel settle ${className}`} style={{ '--i': i }}>
+            {children}
+        </button>
+    );
+    const app = (key, Icon, i) => panel(key, 'ds-app', <>
+        <Icon size={24} strokeWidth={2} className="text-[var(--ds-ink)]" />
+        <span className="pixel text-[13px]">{t(`tabs.${key}`)}</span>
+    </>, i);
+
     return (
         <>
-            <header className="container flex h-[72px] items-center justify-between gap-6">
-                <Link href="/" className="link font-semibold text-ink">alessiogiacobbe.dev</Link>
-                <nav aria-label="contacts" className="flex items-center gap-6 text-sm">
-                    <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="link">github</a>
-                    <a href={CV} download className="link hidden md:inline">cv</a>
-                    <a href={`mailto:${EMAIL}`} className="link hidden md:inline">{EMAIL}</a>
-                    <ThemeToggle />
-                </nav>
-            </header>
+            <h1 className="visually-hidden">Alessio Giacobbe</h1>
 
-            <main id="main">
-                <section className="lg:flex lg:min-h-[calc(100dvh-72px)] lg:items-center">
-                    <div className="container grid items-center gap-y-16 py-12 lg:py-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-x-24">
-                        <Hero email={EMAIL} cv={CV} />
-                        <ProjectsSection />
+            {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} browsing={browsing}
+                cards={cards} card={card} backdrop={backdrop}
+                onToggle={toggle} onButton={button} onPickShell={pickShell}
+                onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
+
+            {/* while three.js and the model load: where the console will be, it's powering on */}
+            {!noGL && (
+                <p role="status" className="pointer-events-none fixed inset-0 grid place-items-center">
+                    <span className={`${ready ? 'leave' : 'settle'} pixel rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm text-[#3a4048] shadow-lg`}>
+                        {t('loading')}<span aria-hidden="true" className="blink">_</span>
+                    </span>
+                </p>
+            )}
+
+            {/* browsing consoles the screens are off: how to move and pick (each console has its name under it; the one
+                in the middle is announced) */}
+            <div className="pointer-events-none fixed inset-x-0 bottom-[6vh] z-10 flex justify-center px-4">
+                <p aria-live="polite" className={`${browsing ? 'settle' : 'leave'} rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm font-bold text-muted shadow-lg`}>
+                    <span className="visually-hidden">{shellNames[centre]}. </span>{t('browse_hint')}
+                </p>
+            </div>
+
+            <div className={noGL ? 'relative flex flex-col items-center gap-4 px-4 py-10' : 'invisible fixed'}>
+                <Screen screenRef={top} className={noGL ? 'ds-grid' : ''}>
+                    <div className="ds-status pixel">
+                        <span className="ds-chip">Alessio</span>
+                        <span className="flex items-center gap-1"><span className="ds-chip"><Clock /></span><Battery t={t} /></span>
                     </div>
-                </section>
-
-                <WorkSection />
-                <StackSection />
-
-                <section className="pt-[var(--section-gap)] pb-[var(--section-gap-s)]">
-                    <div className="container">
-                        <div className="grid gap-y-10 border-t-2 border-ink pt-16 xl:grid-cols-12 xl:items-end xl:gap-x-8">
-                            <h2 className="max-w-none whitespace-nowrap text-[clamp(1.125rem,5vw,var(--text-section))] xl:col-span-9">
-                                <a href={`mailto:${EMAIL}`} className="link text-ink underline decoration-muted hover:decoration-accent">{EMAIL}</a>
-                            </h2>
-                            <ul className="flex flex-col gap-3 xl:col-span-3">
-                                <li><a href={CV} download className="link">alessio_giacobbe_cv.pdf</a></li>
-                                <li><a href={GITHUB} target="_blank" rel="noopener noreferrer" className="link">github.com/AlessioGiacobbe</a></li>
-                            </ul>
-                        </div>
+                    <div role="img" aria-label={t('portrait_alt')} className="min-h-0 flex-1 py-1">
+                        {noGL && (
+                            <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
+                        )}
                     </div>
-                </section>
-            </main>
+                    <div className="px-2 pb-2">
+                        <SpeechBubble key={`${lang}:${topic === 'card' ? `card${card}` : topic}`} lines={t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
+                    </div>
+                </Screen>
 
-            <Footer />
+                <Screen screenRef={bottom} className="ds-grid">
+                    {view !== 'menu' && <h2 className="ds-title pixel">{t(`tabs.${view}`)}</h2>}
+                    {/* keyed: a new view starts scrolled to the top and replays its entrance */}
+                    {/* the chat has its own scroll area (the history) beside its drawing pad */}
+                    {view === 'chat' ? <Suspense fallback={null}><ChatSection t={t} /></Suspense> : <ScrollPane key={view}>
+                        {view === 'menu' && (
+                            <div className="grid h-full grid-rows-[52px_58px_52px] content-center gap-1.5 px-6">
+                                {panel('contacts', 'ds-slot', <>
+                                    <span aria-hidden="true" className="ds-icon pixel">AG</span>
+                                    <span className="min-w-0 flex-1 leading-tight">
+                                        <span className="pixel block text-[15px]">Alessio Giacobbe</span>
+                                        <span className="block truncate text-[11px] font-bold text-muted">{t('role_line', { years })}</span>
+                                    </span>
+                                    <FiAtSign size={11} strokeWidth={3} className="absolute bottom-1 right-1 text-[#5d636b]" aria-hidden="true" />
+                                </>, 0)}
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {app('projects', FiFolder, 1)}
+                                    {app('work', FiBriefcase, 2)}
+                                    {app('chat', FiMessageSquare, 3)}
+                                </div>
+                                {panel('stack', 'ds-slot', <>
+                                    <span aria-hidden="true" className="ds-icon"><FiLayers size={18} strokeWidth={2.25} /></span>
+                                    <span className="pixel text-[15px]">{t('tabs.stack')}</span>
+                                </>, 4)}
+                            </div>
+                        )}
+                        {view === 'projects' && <ProjectsSection />}
+                        {view === 'work' && <WorkSection card={card} onInsert={insert} />}
+                        {view === 'stack' && <StackSection />}
+                        {view === 'contacts' && <Contacts t={t} />}
+                        {view === 'themes' && <ThemesSection theme={theme} shell={shell} backdrop={backdrop}
+                            onTheme={pick('ds-theme', setTheme)} onBrowse={() => { press('btn_a'); setBrowsing(true); }} onBackdrop={pick('ds-backdrop', setBackdrop)} />}
+                    </ScrollPane>}
+                    {/* the system icons along the bottom edge */}
+                    <nav aria-label={t('settings')} className={`ds-icons ${view === 'menu' ? '' : 'border-t border-[#c9cdd2] bg-white/80 pt-[3px]'}`}>
+                        {view !== 'menu' && <button type="button" onClick={back} className="ds-btn pixel"><FiChevronLeft size={12} strokeWidth={3} />{t('back')}</button>}
+                        {view === 'work' && job && <button type="button" onClick={() => { press('btn_a'); setCard(-1); }} className="ds-btn pixel settle"><FiUpload size={11} strokeWidth={2.5} />{t('eject')}</button>}
+                        {/* a link to the other locale's page, switched in place (a modified click still opens it) */}
+                        <a href={lang === 'it' ? '/' : '/it'} onClick={e => { press('btn_start'); if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); switchTo(lang === 'it' ? 'en' : 'it'); }}
+                            className="ds-btn pixel uppercase" aria-label={lang === 'it' ? 'English' : 'Italiano'}><FiGlobe size={11} strokeWidth={2.5} />{lang === 'it' ? 'en' : 'it'}</a>
+                        <button type="button" onClick={() => { press('btn_select'); setView('themes'); }} className="ds-btn" aria-label={t('tabs.themes')}><FiDroplet size={12} strokeWidth={2.5} /></button>
+                        <span className="flex-1" />
+                        <a href={CV} download onClick={() => press('btn_x')} className="ds-btn pixel" aria-label={t('download_cv')}><FiFileText size={11} strokeWidth={2.5} />CV</a>
+                        {!noGL && <button type="button" onClick={toggle} className="ds-btn" aria-label={t('power')}><FiPower size={12} strokeWidth={3} /></button>}
+                    </nav>
+                </Screen>
+            </div>
+
         </>
     );
 }

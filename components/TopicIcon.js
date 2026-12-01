@@ -1,10 +1,13 @@
 import {
     SiReact, SiTypescript, SiTailwindcss, SiLaravel, SiDocker,
     SiPostgresql, SiRedis, SiRust, SiNextdotjs, SiKubernetes,
-    SiGoogleplay, SiAppstore,
+    SiGoogleplay, SiAppstore, SiItchdotio,
 } from 'react-icons/si';
 import { FiMail, FiFileText, FiTwitter, FiGithub, FiArrowUpRight } from 'react-icons/fi';
 import { LuCitrus, LuNavigation2 } from 'react-icons/lu';
+
+// a spaceship: the arrow tilted, flying up and to the right
+const Ship = props => <LuNavigation2 {...props} style={{ rotate: '45deg' }} />;
 
 const icons = {
     react:       SiReact,
@@ -25,7 +28,8 @@ const icons = {
     googlePlay:  SiGoogleplay,
     appStore:    SiAppstore,
     lemon:       LuCitrus,
-    ship:        LuNavigation2,
+    ship:        Ship,
+    itch:        SiItchdotio,
 };
 
 function TopicIcon({ iconName, size = 20, className = "" }) {

@@ -1,90 +1,152 @@
-/* Hallmark · shape: Index-First (draw e65e63 dealt Narrative Workflow; the material is three lists, not a process) · genre: editorial · theme: brand · redesign: full · job: hire
- * paper: oklch(93.5% 0.006 255) · accent: oklch(52% 0.13 258) · display: IBM Plex Mono · body: IBM Plex Mono · hero: Index · nav: edge-aligned · footer: colophon · signature: the name as an open tag beside the index of what he builds
- * axes: light/mono/cool · posture: Restrained · contrast: pass · fold: pass · draw: e65e63 · imagery: none, the owner's avatar only · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: P, a CV page argues little on its own; the low-level projects lead in the hero so the work makes the case */
-/* Hallmark · hero-review: fix · 4 findings · 4 resolved */
-/* Hallmark · finish-review: subagent · 3 findings · 3 resolved · gap: below the fold the idea rests on the // heads alone */
-/* Hallmark · waive 77 · one band, the email at section size and two links, once a page · the hire close is the address itself, set large where a reader copies it */
-/* Hallmark · reworded "may 2025 — present" to "may 2025 to present" · 19 names the dash */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* A handheld floating in a room made of its own menu: the page is the menu's grid, blown up, tinted with the favourite
+ * colour (themes: components/ThemesSection.js sets --ds-accent and --ds-ink). Its screens look like a handheld's system
+ * menu: striped white grid, grey bevelled panels, a corner-bracket cursor, a status bar and small system icons.
+ * Screens are laid out at 320x240 CSS px and zoomed by Handheld, so sizes here are in "screen pixels". */
 :root {
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
-  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
-  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: oklch(93.5% 0.006 255); --color-paper-2: oklch(90.5% 0.007 255); --color-paper-3: oklch(87% 0.008 255);
-  --color-ink: oklch(22% 0.01 255); --color-ink-2: oklch(36% 0.012 255); --color-muted: oklch(47% 0.012 255);
-  --color-rule: oklch(82.5% 0.008 255);
-  --color-accent: oklch(52% 0.13 258); --color-accent-ink: oklch(97% 0.01 258); --color-focus: oklch(52% 0.19 258);
-  --font-display: var(--font-plex), ui-monospace, "SF Mono", Menlo, Consolas, monospace; --font-body: var(--font-display); --font-outlier: var(--font-body);
-  --radius-card: 0; --radius-pill: 999px; --rule-hair: 1px; --shadow-card: none;
-  --tracking-display: -0.035em; --display-weight: 600;
+  color-scheme: light;
+  --color-bg: #2a5cb0;
+  --color-surface: #ffffff;
+  --color-ink: #33383f;
+  --color-muted: #6a717b;
+  --color-line: #d5d9de;
+  --ds-accent: #0059f3;        /* the favourite colour: cursor, scroll thumb, the room */
+  --ds-ink: #0059f3;           /* the same hue, dark enough for icons and links on white */
+  --ds-edge: #9aa0a8;          /* panel borders */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-@media (max-width: 60rem) { :root { --gutter: 24px; --section-gap-s: 80px; --section-gap: 96px; --section-gap-l: 120px; } }
-@media (max-width: 40rem) { :root { --gutter: 16px; --section-gap-s: 56px; --section-gap: 72px; --section-gap-l: 96px; --gap-columns: 16px; } }
-
-/* ThemeToggle writes data-theme="dark" or ""; before it runs, the system preference decides */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme=""]) {
-    --color-paper: oklch(21% 0.008 255); --color-paper-2: oklch(24% 0.009 255); --color-paper-3: oklch(27.5% 0.01 255);
-    --color-ink: oklch(90% 0.008 255); --color-ink-2: oklch(78% 0.01 255); --color-muted: oklch(66% 0.012 255);
-    --color-rule: oklch(31% 0.01 255);
-    --color-accent: oklch(72% 0.12 258); --color-accent-ink: oklch(20% 0.02 258); --color-focus: oklch(72% 0.18 258);
-  }
-}
-:root[data-theme="dark"] {
-  --color-paper: oklch(21% 0.008 255); --color-paper-2: oklch(24% 0.009 255); --color-paper-3: oklch(27.5% 0.01 255);
-  --color-ink: oklch(90% 0.008 255); --color-ink-2: oklch(78% 0.01 255); --color-muted: oklch(66% 0.012 255);
-  --color-rule: oklch(31% 0.01 255);
-  --color-accent: oklch(72% 0.12 258); --color-accent-ink: oklch(20% 0.02 258); --color-focus: oklch(72% 0.18 258);
-}
-
-/* base.css from the scaffold, in Tailwind's base layer so it lands after Preflight and under the utilities */
 @layer base {
-  *, *::before, *::after { box-sizing: border-box; }
   html, body { overflow-x: clip; }
-  html { scrollbar-color: var(--color-muted) var(--color-paper); scroll-padding-top: var(--space-3xl); }
-  body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.6; -webkit-font-smoothing: antialiased; caret-color: var(--color-accent); }
-  ::selection { background: color-mix(in oklab, var(--color-accent) 22%, transparent); color: var(--color-ink); }
-  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-  a { color: inherit; text-decoration: none; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
-  h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: var(--display-weight, 700); font-synthesis: none; letter-spacing: var(--tracking-display); line-height: 1.05; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
-  h1 { max-width: 20ch; font-size: var(--text-display); } h2 { max-width: 30ch; font-size: var(--text-section); } h3 { max-width: 40ch; font-size: var(--text-title); line-height: 1.2; letter-spacing: -0.02em; }
-  .lead { font-size: var(--text-lead); line-height: 1.45; max-width: 52ch; }
-  p { margin: 0; text-wrap: pretty; }
-  p:not([class]) { max-width: 65ch; }
-  img, video { max-width: 100%; height: auto; display: block; }
-  svg { display: block; }
-  [hidden] { display: none !important; }
-  button, input, select, textarea { font: inherit; }
-  .container { width: 100%; max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); box-sizing: border-box; }
-  .num, .figure, td.num { font-variant-numeric: tabular-nums; }
+  body {
+    margin: 0; min-height: 100dvh; color: var(--color-ink); font-family: var(--font-body), ui-rounded, system-ui, sans-serif;
+    font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(60% 55% at 50% 46%, rgb(255 255 255 / 0.85), transparent 75%),
+      color-mix(in oklab, var(--ds-accent) 20%, #eef1f5);
+  }
+  /* over everything, as in a photo: a fine film grain (shifting a few times a second) and darker corners */
+  body::after {
+    content: ""; position: fixed; inset: -50%; z-index: 40; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+    animation: grain 900ms steps(5) infinite;
+  }
+  html::after {
+    content: ""; position: fixed; inset: 0; z-index: 40; pointer-events: none;
+    background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgb(20 16 12 / 0.22));
+  }
+  /* the menu's grid at room scale, a dot on every crossing, drifting diagonally */
+  body::before {
+    content: ""; position: fixed; inset: -96px; z-index: -1; pointer-events: none;
+    --line: color-mix(in oklab, var(--ds-accent) 22%, transparent);
+    background-image:
+      radial-gradient(circle, color-mix(in oklab, var(--ds-accent) 45%, transparent) 2.5px, transparent 3.5px),
+      linear-gradient(var(--line) 1.5px, transparent 1.5px), linear-gradient(90deg, var(--line) 1.5px, transparent 1.5px);
+    background-size: 96px 96px;
+    background-position: -48px -48px, 0 0, 0 0;
+    -webkit-mask-image: radial-gradient(75% 70% at 50% 46%, transparent 25%, #000 75%);
+    mask-image: radial-gradient(75% 70% at 50% 46%, transparent 25%, #000 75%);
+    animation: drift 14s linear infinite;
+  }
+  ::selection { background: color-mix(in oklab, var(--ds-accent) 30%, white); color: var(--color-ink); }
+  :focus-visible { outline: 2px solid var(--ds-ink); outline-offset: 2px; border-radius: 6px; }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3, p { margin: 0; }
+  .num { font-variant-numeric: tabular-nums; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @media (prefers-reduced-motion: reduce) { *:not(.keep-motion), *:not(.keep-motion)::before, *:not(.keep-motion)::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+  }
 }
 
 @layer components {
-  .btn { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 48px; padding: 0 var(--space-lg); border: 1px solid var(--color-accent); border-radius: var(--radius-card); background: var(--color-accent); color: var(--color-accent-ink); font-size: var(--text-md); line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
-  .btn:hover { background: color-mix(in oklab, var(--color-accent) 82%, var(--color-ink)); border-color: color-mix(in oklab, var(--color-accent) 82%, var(--color-ink)); }
-  .btn:active { transform: translateY(1px); }
-  .btn--quiet { background: transparent; color: var(--color-ink); border-color: var(--color-rule); }
-  .btn--quiet:hover { background: var(--color-paper-2); border-color: var(--color-muted); }
-  .link { color: var(--color-ink-2); transition: color var(--dur-short) var(--ease-out); }
-  .link:hover { color: var(--color-accent); }
-  .link:active { color: var(--color-ink); }
-  .settle { animation: settle 560ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 80ms); }
+  .ds { font-size: 14px; line-height: 1.4; color: var(--color-ink); }
+  /* the screen's glass: a faint diagonal reflection and the recess' shadow along the edges */
+  .ds::after { content: ""; position: absolute; inset: 0; z-index: 50; pointer-events: none;
+    background: linear-gradient(155deg, rgb(255 255 255 / 0.13) 0%, rgb(255 255 255 / 0.04) 30%, transparent 42%);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35), inset 0 1px 6px rgb(0 0 0 / 0.3); }
+  .pixel { font-family: var(--font-pixel), monospace; font-weight: 500; letter-spacing: 0.01em; }
+  /* fine horizontal stripes under a 40px grid with a dot on every crossing */
+  .ds-grid {
+    background-color: #fdfdfd;
+    background-image:
+      radial-gradient(circle, #a9adb3 1px, transparent 1.6px),
+      linear-gradient(#e3e5e8 1px, transparent 1px), linear-gradient(90deg, #e3e5e8 1px, transparent 1px),
+      repeating-linear-gradient(#fdfdfd 0 1px, #f1f2f4 1px 2px);
+    background-size: 40px 40px, 40px 40px, 40px 40px, auto;
+    background-position: -20px -20px, 0 0, 0 0, 0 0;
+  }
+  /* the native bar is hidden: ScrollPane draws a handheld one, arrows and a thumb to drag */
+  .screen-scroll { scrollbar-width: none; }
+  .screen-scroll::-webkit-scrollbar { display: none; }
+  .ds-scroll { display: flex; flex-direction: column; flex-shrink: 0; width: 15px; border-left: 1px solid #a9aeb5; background: repeating-linear-gradient(#eceef1 0 1px, #e2e5e9 1px 2px); }
+  .ds-scroll-btn { display: grid; flex-shrink: 0; place-items: center; height: 15px; border-bottom: 1px solid #a9aeb5; background: linear-gradient(#fff, #d3d6da); color: var(--ds-ink); }
+  .ds-scroll-btn:last-child { border-top: 1px solid #a9aeb5; border-bottom: 0; }
+  .ds-scroll-btn:active { background: linear-gradient(#d3d6da, #fff); }
+  .ds-track { position: relative; flex: 1; margin: 2px; }
+  .ds-thumb { position: absolute; left: 0; right: 0; border: 1px solid var(--ds-ink); border-radius: 3px; touch-action: none; cursor: grab;
+    background: linear-gradient(90deg, color-mix(in oklab, var(--ds-accent) 45%, white), var(--ds-accent)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5); }
+  .nudge { animation: nudge 900ms ease-in-out 3; }
+
+  .ds-status { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; height: 18px; padding: 0 2px; border-bottom: 1px solid #9ea3aa; background: linear-gradient(#f4f5f6, #c9cdd2); font-size: 11px; color: #3c4148; }
+  .ds-battery { display: inline-flex; gap: 1px; padding: 1px; border: 1px solid currentColor; border-radius: 1px; position: relative; margin-right: 2px; }
+  .ds-battery::after { content: ""; position: absolute; right: -3px; top: 2px; width: 2px; height: 3px; background: currentColor; }
+  .ds-battery > span { width: 3px; height: 5px; }
+  .ds-battery > .on { background: var(--ds-ink); }
+  .ds-battery.low > .on { background: #e02424; }
+  .ds-chip { display: inline-flex; align-items: center; height: 14px; padding: 0 4px; border: 1px solid #9ea3aa; border-radius: 2px; background: #fff; }
+  .ds-title { display: grid; flex-shrink: 0; place-items: center; height: 22px; border-bottom: 1px solid #9ea3aa; background: linear-gradient(#f4f5f6, #cdd1d6); font-size: 13px; }
+  .ds-icons { display: flex; flex-shrink: 0; align-items: center; gap: 4px; height: 26px; padding: 0 5px 3px; }
+  .ds-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 22px; height: 20px; padding: 0 5px; border: 1px solid #6f757d; border-radius: 3px; background: linear-gradient(#ffffff, #d3d6da); box-shadow: inset 0 1px 0 #fff, 0 1px 0 rgb(0 0 0 / 0.15); font-size: 11px; color: #3a4048; }
+
+  /* bevelled panels; the menu's cursor is a blue frame with brackets on the corners, breathing */
+  .ds-panel { position: relative; border: 1px solid #7c8189; border-radius: 4px; box-shadow: inset 0 1px 0 #fff, 0 1px 0 rgb(0 0 0 / 0.12); text-align: left; transition: transform 120ms var(--ease); }
+  .ds-panel::before { content: ""; position: absolute; inset: -4px; border-radius: 6px; pointer-events: none; opacity: 0;
+    --c: var(--ds-ink);
+    background:
+      linear-gradient(var(--c) 0 0) top left / 9px 3px, linear-gradient(var(--c) 0 0) top left / 3px 9px,
+      linear-gradient(var(--c) 0 0) top right / 9px 3px, linear-gradient(var(--c) 0 0) top right / 3px 9px,
+      linear-gradient(var(--c) 0 0) bottom left / 9px 3px, linear-gradient(var(--c) 0 0) bottom left / 3px 9px,
+      linear-gradient(var(--c) 0 0) bottom right / 9px 3px, linear-gradient(var(--c) 0 0) bottom right / 3px 9px;
+    background-repeat: no-repeat; }
+  .ds-panel:hover, .ds-panel:focus { outline: none; box-shadow: 0 0 0 1.5px var(--ds-accent), inset 0 1px 0 #fff; }
+  .ds-panel:hover::before, .ds-panel:focus::before { opacity: 1; animation: cursor 700ms ease-in-out infinite alternate; }
+  .ds-panel:active, .ds-btn:active { transform: translateY(1px); }
+  .ds-btn:hover { border-color: var(--ds-ink); box-shadow: 0 0 0 1px var(--ds-accent), inset 0 1px 0 #fff; }
+  /* long "slot" panels and the square-ish "app" panels between them */
+  .ds-slot { display: flex; align-items: center; gap: 8px; padding: 0 8px; background: linear-gradient(#ffffff, #e6e8eb); }
+  .ds-app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: linear-gradient(#f7f8f9 0%, #dfe2e5 45%, #b9bdc3 100%); }
+  .ds-icon { display: grid; flex-shrink: 0; place-items: center; width: 34px; height: 34px; border: 1px solid #5b6168; border-radius: 3px; background: linear-gradient(color-mix(in oklab, var(--ds-accent) 70%, white), var(--ds-ink)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45); font-size: 14px; color: #fff; }
+  .ds-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; background: linear-gradient(#ffffff, #e6e8eb); font-size: 11px; font-weight: 800; color: var(--ds-ink); }
+  /* a favourite colour; the one in use keeps the cursor on it */
+  .ds-swatch { height: 20px; background: linear-gradient(color-mix(in oklab, var(--swatch) 55%, white), var(--swatch)); }
+  /* no white bevel on a swatch: it showed as a line along the colour's top */
+  .ds-swatch { box-shadow: 0 1px 0 rgb(0 0 0 / 0.12); }
+  .ds-swatch[aria-checked="true"], .ds-swatch:hover, .ds-swatch:focus { box-shadow: 0 0 0 1.5px var(--ds-accent); }
+  .ds-swatch[aria-checked="true"]::before { opacity: 1; animation: cursor 700ms ease-in-out infinite alternate; }
+  .ds-card { border: 1px solid #b7bcc3; border-radius: 7px; background: #fff; padding: 6px 8px; box-shadow: 0 1px 1px rgb(0 0 0 / 0.08); }
+
+  /* dialogue box under the head, tail pointing up at it; pops in again every time the topic changes */
+  .bubble { position: relative; display: block; width: 100%; padding: 9px 10px 10px; border: 1.5px solid #8d939b; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); font-size: 13px; font-weight: 700; line-height: 1.4; text-align: left; cursor: pointer; transform-origin: 50% 0; animation: pop 420ms var(--spring) both; }
+  .bubble::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 12px; height: 12px; border-left: 1.5px solid #8d939b; border-top: 1.5px solid #8d939b; background: #fff; transform: translate(-50%, 50%) rotate(45deg); }
+  .blink { animation: blink 1s steps(1) infinite; }
+
+  /* entrances replay every time a view opens */
+  /* backwards only: once it's done it lets go of opacity and translate, so a transition (`.leave`) can take them */
+  .settle { animation: settle 300ms var(--ease) backwards; animation-delay: calc(min(var(--i, 0), 8) * 40ms); }
+  /* the way back out of a `settle`, then display: none (its animations stop, screen readers skip it) */
+  .leave { display: none; opacity: 0; translate: 0 8px; transition: opacity 200ms var(--ease), translate 200ms var(--ease), display 200ms allow-discrete; }
 }
 
-@keyframes settle {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
+/* keyframes only define the start: with motion off, everything sits at its final state */
+@keyframes grain { 20% { transform: translate(-7%, 4%); } 40% { transform: translate(5%, -9%); } 60% { transform: translate(-3%, 8%); } 80% { transform: translate(9%, 2%); } }
+@keyframes settle { from { opacity: 0; translate: 0 8px; } }
+@keyframes pop { from { opacity: 0; transform: scale(0.9); } }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes cursor { to { inset: -2px; } }
+@keyframes nudge { 50% { translate: 0 2px; } }
+@keyframes drift { to { transform: translate(96px, 96px); } }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import useTranslation from 'next-translate/useTranslation';
+import useTranslation from '../i18n';
 import { sectionsItems } from '../contents/home';
 import TopicIcon from './TopicIcon';
 
@@ -8,6 +8,7 @@ const LINK_LABELS = {
     googlePlay: 'Google Play',
     appStore: 'App Store',
     arrowUpRight: 'website',
+    itch: 'itch.io',
 };
 
 export default function ProjectsSection() {
@@ -20,42 +21,27 @@ export default function ProjectsSection() {
     }, []);
 
     return (
-        <div className="settle" style={{ '--i': 1 }}>
-            <h2 className="max-w-none text-title">{'//' + t('things_i_did').toLowerCase()}</h2>
-            <ul className="mt-4 border-t border-rule">
-                {items.map(item => {
-                    const primaryLink = item.links?.[0];
-                    return (
-                        <li key={item.title} className="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 border-b border-rule py-2">
-                            <h3 className="text-lg leading-snug transition-colors duration-200 group-hover:text-accent">
-                                {primaryLink ? (
-                                    <a href={primaryLink.link} target="_blank" rel="noopener noreferrer"
-                                        className="after:absolute after:inset-0">
-                                        {item.icon && <TopicIcon iconName={item.icon} size={16} className="mr-1.5 inline-block align-[-2px]" />}
-                                        {t(item.title)}
-                                    </a>
-                                ) : t(item.title)}
-                            </h3>
-                            {item.links && (
-                                <div className="relative z-10 flex gap-1 self-start">
-                                    {item.links.map(link => (
-                                        <a key={link.link} href={link.link} target="_blank" rel="noopener noreferrer"
-                                            aria-label={`${t(item.title)} on ${link.label ?? LINK_LABELS[link.icon]}`}
-                                            className="link p-2">
-                                            <TopicIcon iconName={link.icon} size={16} />
-                                        </a>
-                                    ))}
-                                </div>
-                            )}
-                            {item.description && (
-                                <p className="col-span-2 text-sm text-muted">
-                                    {t(item.description)}
-                                </p>
-                            )}
-                        </li>
-                    );
-                })}
-            </ul>
-        </div>
+        <ul className="flex flex-col gap-2 p-2">
+            {items.map((item, i) => (
+                <li key={item.title} className="ds-card settle" style={{ '--i': i }}>
+                    <div className="flex items-start justify-between gap-2">
+                        <h3 className="flex items-center gap-1 text-sm font-black leading-tight">
+                            {item.icon && <TopicIcon iconName={item.icon} size={13} className="shrink-0 text-[var(--ds-ink)]" />}
+                            {t(item.title)}
+                        </h3>
+                        <div className="-mr-0.5 flex shrink-0 gap-1">
+                            {item.links?.map(link => (
+                                <a key={link.link} href={link.link} target="_blank" rel="noopener noreferrer"
+                                    aria-label={`${t(item.title)} on ${LINK_LABELS[link.icon]}`}
+                                    className="ds-btn">
+                                    <TopicIcon iconName={link.icon} size={11} />
+                                </a>
+                            ))}
+                        </div>
+                    </div>
+                    {item.description && <p className="mt-0.5 text-xs font-semibold leading-snug text-muted">{t(item.description)}</p>}
+                </li>
+            ))}
+        </ul>
     );
 }

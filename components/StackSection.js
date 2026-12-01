@@ -1,24 +1,23 @@
-import useTranslation from 'next-translate/useTranslation';
+import useTranslation from '../i18n';
 import { sectionsItems } from '../contents/home';
 import TopicIcon from './TopicIcon';
 
+// the tools, as a grid of icons: the ones in use the longest first (`since` in contents/home.js is DD/MM/YYYY)
+const sortable = date => date.split('/').reverse().join('');
+
 export default function StackSection() {
     const { t } = useTranslation('index');
-    const section = sectionsItems.find(s => s.name === 'things_i_work_with');
+    const items = [...sectionsItems.find(s => s.name === 'things_i_work_with').items]
+        .sort((a, b) => sortable(a.since).localeCompare(sortable(b.since)));
 
     return (
-        <section className="pt-[var(--section-gap-l)]">
-            <div className="container">
-                <h2>{'//' + t('things_i_work_with').toLowerCase()}</h2>
-                <ul className="mt-16 grid grid-cols-2 gap-x-[var(--gap-columns)] lg:grid-cols-5">
-                    {section.items.map(item => (
-                        <li key={item.title} className="flex items-center gap-3 whitespace-nowrap border-t border-rule py-8 font-semibold xl:text-xl">
-                            <TopicIcon iconName={item.iconName} size={24} className="flex-shrink-0 text-muted" />
-                            {t(item.title)}
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        </section>
+        <ul className="grid grid-cols-3 gap-1.5 p-2">
+            {items.map((item, i) => (
+                <li key={item.title} style={{ '--i': i }} className="ds-card settle flex flex-col items-center gap-1 px-1 py-2 text-center">
+                    <TopicIcon iconName={item.iconName} size={20} className="text-[var(--ds-ink)]" />
+                    <span className="text-[11px] font-black leading-tight">{t(item.title)}</span>
+                </li>
+            ))}
+        </ul>
     );
 }
