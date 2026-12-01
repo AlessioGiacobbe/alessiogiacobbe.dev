@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiCopy, FiSend, FiTrash2 } from 'react-icons/fi';
 import { LuEraser, LuPencil } from 'react-icons/lu';
@@ -116,6 +116,7 @@ export default function ChatSection({ t, nick, top, url }) {
     const [busy, setBusy] = useState(false);      // a post is out, waiting for the room
     const pending = useRef(null), mine = useRef(new Set()), bits = useRef(new Uint8Array(W * H));
     const canvas = useRef(null), list = useRef(null), stick = useRef(true);
+    const arrived = useRef(false);   // the history's last change is a new message (not the history on connect, a delete)
 
     const wipe = () => {
         bits.current.fill(0);
@@ -143,6 +144,7 @@ export default function ChatSection({ t, nick, top, url }) {
     const [state, send] = useRoom(url, m => {
         if (m.type === 'hello') { stick.current = true; setMessages(m.messages); }
         if (m.type === 'msg') {
+            arrived.current = true;
             const { message } = m;
             if (m.ref && m.ref === pending.current?.ref) {
                 const sent = pending.current.text;
@@ -179,9 +181,19 @@ export default function ChatSection({ t, nick, top, url }) {
         pane.addEventListener('scroll', onScroll);
         return () => pane.removeEventListener('scroll', onScroll);
     }, [top]);
-    useEffect(() => {
-        const pane = list.current?.parentElement;
-        if (pane && stick.current) pane.scrollTop = pane.scrollHeight;
+    // a new message comes up from the screen's bottom edge, pushing the others up: the list is scrolled to its new end,
+    // then drawn back down by the message's height and slid up into place. One arriving mid-slide carries on from there
+    useLayoutEffect(() => {
+        const ol = list.current, pane = ol?.parentElement;
+        const slide = arrived.current;
+        arrived.current = false;
+        if (!pane || !stick.current) return;
+        pane.scrollTop = pane.scrollHeight;
+        if (!slide || !ol.lastElementChild || !ol.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const now = getComputedStyle(ol).transform;
+        const from = (now === 'none' ? 0 : new DOMMatrix(now).m42) + ol.lastElementChild.offsetHeight + parseFloat(getComputedStyle(ol).rowGap);
+        for (const a of ol.getAnimations()) a.cancel();
+        ol.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' });   // --ease-in-out: the whole list moves
     }, [messages, top]);
 
     // drawing: a square of the tool's size stamped along the segment between two pointer events, below the first line.
@@ -258,7 +270,7 @@ export default function ChatSection({ t, nick, top, url }) {
                 {messages.map(m => {
                     const h = hue(m.nick);
                     return (
-                        <li key={m.id} className={`ds-ruled settle overflow-hidden rounded-[4px] border [--rule:18px] ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : 'border-[#9ea3aa]'}`}>
+                        <li key={m.id} className={`ds-ruled overflow-hidden rounded-[4px] border [--rule:18px] ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : 'border-[#9ea3aa]'}`}>
                             <p className="min-h-[18px] text-[12px] font-semibold leading-[18px] [overflow-wrap:anywhere]">
                                 <span className="float-left mr-1.5 flex h-[17px] items-center gap-1 rounded-br-[6px] border-b border-r px-1" style={{ background: `hsl(${h} 70% 94%)`, borderColor: `hsl(${h} 35% 70%)` }}>
                                     <From cc={m.cc} lang={lang} t={t} />
