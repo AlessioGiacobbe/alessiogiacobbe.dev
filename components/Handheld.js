@@ -546,7 +546,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 cardScene.add(group);
                 return {
                     i, group, shadow: makeShadow(cardScene), state: 'home', u: 0, face: 1, lift: 0, roll: 0,
-                    pos: new THREE.Vector3(0, -20, CARD_Z), vel: new THREE.Vector3(), home: new THREE.Vector3(), offset: new THREE.Vector3(),
+                    pos: new THREE.Vector3(0, -20, CARD_Z), vel: new THREE.Vector3(), home: new THREE.Vector3(), away: new THREE.Vector3(), offset: new THREE.Vector3(),
                 };
             });
 
@@ -559,7 +559,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             }
 
             // where the cards rest: in two columns beside the open console, or (no room, phones) a hand of cards peeking
-            // up from the bottom edge. Sized to the view at their depth; away (other views), below it
+            // up from the bottom edge. Sized to the view at their depth; away (other views), out past the view's corner nearest
+            // each (its side, for one level with the centre), where they come in from
             let cardScale = 1, edgeW = 10, edgeH = 10, placed = false;
             const layout = () => {
                 edgeH = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
@@ -580,7 +581,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                         c.roll = -t * 0.35;
                     });
                 }
-                if (!placed) cards.forEach(c => c.pos.set(c.home.x, c.home.y - edgeH * 2.4, CARD_Z));
+                cards.forEach(c => c.away.set(c.home.x + Math.sign(c.home.x) * edgeW * 1.5, c.home.y + Math.sign(c.home.y) * edgeH * 1.5, CARD_Z));
+                if (!placed) cards.forEach(c => c.pos.copy(c.away));
                 placed = true;
             };
 
@@ -764,7 +766,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             let zoom = 1, zoomVel = 0, browseGoal = offset, wasBrowsing = false, reported = -1, crowd = 0, crowdVel = 0;
             // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
             // towards `side`, `attend` leans it towards a card held near
-            let phase = null, swapSide = 1, bow = 0, bowVel = 0, attend = 0, attendVel = 0, attendSide = 1, ready = 0;
+            let phase = null, swapSide = 1, bow = 0, bowVel = 0, attend = 0, attendVel = 0, attendSide = 1, dealt = 0;
             const wear = i => {
                 current = i;
                 paint(materials, live.current.shells[i]);
@@ -984,8 +986,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 // a card on its way in first stops here: over the slot and in front of the console, clear of it
                 rise.copy(entry).addScaledVector(outward, 0.5).addScaledVector(front, 0.9);
 
-                // the cards
-                ready = spin === 1 ? ready + dt : 0;
+                // the cards; `dealt`: how long the work view has been calling them in
+                dealt = working && spin === 1 ? dealt + dt : 0;
                 raycaster.setFromCamera(ndc, camera);
                 hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
                 const aimed = grab && raycaster.ray.intersectPlane(dragPlane, at);
@@ -1005,13 +1007,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                         if (motion) springTo(c.pos, c.vel, goal, 260, 24);
                         else c.pos.copy(goal);
                     } else if (c.state === 'home') {
-                        // floating at its place in the work view, one after another; anywhere else, below the view
-                        goal.copy(c.home);
-                        if (!working || ready < 0.3 + c.i * 0.12) goal.y -= edgeH * 2.4;
+                        // floating at its place in the work view, dealt one after another (90 ms apart); anywhere else, away
+                        goal.copy(working && (!motion || dealt > 0.05 + c.i * 0.09) ? c.home : c.away);
                         goal.z += c.lift * 0.15;
                         if (motion) {
                             goal.y += Math.sin(now / 1000 + c.i * 2.1) * 0.06;
-                            springTo(c.pos, c.vel, goal, working ? 28 : 40, working ? 5 : 7);
+                            springTo(c.pos, c.vel, goal, working ? 28 : 40, 7);
                         } else c.pos.copy(goal);
                     } else if (c.state === 'held') {
                         // dropped on the console: it steps aside, or the lid would swing through it as it shuts
@@ -1053,7 +1054,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     c.group.position.copy(c.pos);
                     const size = lerp(1, cardScale, turn);
                     c.group.scale.setScalar(size * (1 + 0.05 * c.lift));
-                    c.group.visible = c.state !== 'in' && c.pos.y > -edgeH * 1.9;
+                    c.group.visible = c.state !== 'in' && Math.abs(c.pos.x) < edgeW + CARD_W && Math.abs(c.pos.y) < edgeH + CARD_W;
                     // its shadow, on what's behind it: the console (roughly its front), or the room
                     const overDevice = Math.abs(c.pos.x - device.position.x) < (width / 2) * zoom && Math.abs(c.pos.y - device.position.y) < deviceHalf;
                     const back = overDevice ? device.position.z + 0.45 : ROOM_Z;
