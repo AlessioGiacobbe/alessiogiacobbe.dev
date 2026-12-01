@@ -302,12 +302,12 @@ function buildHead(THREE, data, texture) {
     return { head: new THREE.Group().add(front, back), setJaw };
 }
 
-export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop,
+export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop, chatting,
     onToggle, onButton, onPickShell, onCentre, onInsert, onReady, onFail }) {
     const mount = useRef(null);
     const labels = useRef(null);
     const live = useRef({});
-    live.current = { open, talking, shells, shellIndex, working, browsing, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onCentre, onInsert };
+    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onCentre, onInsert };
 
     useEffect(() => {
         const el = mount.current, topEl = top.current, bottomEl = bottom.current;
@@ -547,12 +547,13 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const { head, setJaw } = buildHead(THREE, data, headTexture);
             const pivot = new THREE.Group().add(head);
             pivot.scale.setScalar(1.2);
-            topScene.add(pivot);
             const headShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
                 new THREE.MeshBasicMaterial({ map: canvasTexture(THREE, 64, 64, blob), transparent: true, depthWrite: false }));
             headShadow.position.set(0, -0.78, -1);
             headShadow.scale.set(2.6, 0.4, 1);
-            topScene.add(headShadow);
+            // the head and its shadow, moved and scaled together: in the chat they step aside (see the tick)
+            const rig = new THREE.Group().add(pivot, headShadow);
+            topScene.add(rig);
 
             const haloTexture = canvasTexture(THREE, 128, 128, halo);
             const square = new THREE.PlaneGeometry(1, 1);
@@ -875,7 +876,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const slotAt = new THREE.Vector3(), outward = new THREE.Vector3(), entry = new THREE.Vector3(), inside = new THREE.Vector3();
             const front = new THREE.Vector3(), rise = new THREE.Vector3(), aside = new THREE.Vector3();
             const facing = new THREE.Matrix4(), qFace = new THREE.Quaternion(), qSwing = new THREE.Quaternion(), qFlip = new THREE.Quaternion(), euler = new THREE.Euler();
-            let spin = motion ? 0 : 1, s = 0, last = performance.now(), shown = false, drop = 3, fall = 0, jaw = -1, tiltX = 0, tiltY = 0;
+            let spin = motion ? 0 : 1, s = 0, last = performance.now(), shown = false, drop = 3, fall = 0, jaw = -1, cornered = 0, tiltX = 0, tiltY = 0;
             let inked = true;   // the top layer has something on it (a card over a screen); without, it's cleared once and left
             let hidAt = -Infinity;
             const panes = [node('screen_bottom'), node('screen_top')], lit = [[0, 0, 0, 0], [0, 0, 0, 0]];
@@ -1222,6 +1223,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 head.rotation.z = motion ? Math.sin(now / 2900) * 0.04 : 0;
                 pivot.position.y = 0.55 + (motion ? Math.sin(now / 1100) * 0.05 : 0) + drop;
                 headShadow.material.opacity = Math.max(0, 1 - Math.abs(drop) * 0.6);
+                // in the chat, half its size in the bottom left corner (the page keeps that strip, 60 of 320 px, clear)
+                cornered += ((live.current.chatting ? 1 : 0) - cornered) * (motion ? Math.min(1, dt * 7) : 1);
+                rig.scale.setScalar(1 - cornered * 0.5);
+                rig.position.set(cornered * -2.7, cornered * -1.7, 0);
                 const mouth = talk ? (0.5 + 0.5 * Math.sin(now / 60)) * 0.07 : 0;
                 if (mouth !== jaw) { jaw = mouth; setJaw(mouth); }
 

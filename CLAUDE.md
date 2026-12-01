@@ -54,7 +54,8 @@ The top screen shows the head and the dialogue box; the bottom screen is the "ga
 pages/index.js           — `view` (menu / projects / work / chat / stack / themes / contacts), `open`, `theme`, `shell`, `backdrop`, `card`; keyboard
   ├── Handheld           — loads the model, renders the head; adopts the two <Screen> elements (CSS3DRenderer)
   ├── <Screen> top       — status bar (name, clock, Battery from navigator.getBattery), SpeechBubble: typewriter lines from `talk.<topic>`;
-  │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`)
+  │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`), the head
+  │                        small in a strip on its left (`chatting`)
   └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
         ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
         ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
