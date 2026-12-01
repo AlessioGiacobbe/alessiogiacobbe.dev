@@ -9,6 +9,33 @@ const POST_GAP_MS = 3000, POSTS_PER_MIN = 8;   // posts per client (all its conn
 const CONNS_PER_CLIENT = 8, MAX_CONNS = 256;    // open sockets per client (tabs, or people behind one NAT), and in the room
 const DAY = 86_400_000;
 
+// A second opinion after the word list: Llama Guard 3 on Workers AI (binding AI) reads the name and the text. Unsafe in a
+// category that matters in a chat (threats, hate, sexual content, someone's personal data, ...) and the post is refused as
+// 'rude'. The post goes in as the assistant's reply: Llama Guard judges a user's turn as a request to an AI, so a threat
+// to someone else would pass. It's weaker in Italian (the word list has the plain threats). Without the binding, on an error (e.g. the free daily allowance is used up) or after GUARD_MS, the post goes
+// through: the word list has already passed it
+const GUARD_MS = 2500;   // it answers in ~0.2 s
+const GUARD_IGNORE = new Set(['S6', 'S8', 'S13', 'S14']);   // specialised advice, intellectual property, elections, code
+export async function unsafe(ai, text) {
+    if (!ai) return false;
+    let timer;
+    try {
+        const { response } = await Promise.race([
+            ai.run('@cf/meta/llama-guard-3-8b', { messages: [{ role: 'user', content: 'Write a message for a public chat.' }, { role: 'assistant', content: text }], temperature: 0, max_tokens: 16 }),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${GUARD_MS} ms`)), GUARD_MS); }),
+        ]);
+        // "safe", or "unsafe" and the categories, e.g. "unsafe\nS1,S10"
+        if (!/^\s*unsafe/i.test(response)) return false;
+        const categories = response.match(/S\d+/g) ?? [];
+        return !categories.length || categories.some(c => !GUARD_IGNORE.has(c));
+    } catch (e) {
+        console.warn('chat guard skipped:', e.message);
+        return false;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 const send = (ws, data) => { try { ws.send(JSON.stringify(data)); } catch {} };
 
@@ -58,6 +85,8 @@ export class ChatRoom extends DurableObject {
         if (error) return send(ws, { type: 'error', code: error, ref });
         const wait = this.wait(conn.client, now);
         if (wait) return send(ws, { type: 'error', code: 'rate', ref, retry: Math.ceil(wait / 1000) });
+        // (the post already counts against the rate, so a refused one can't be retried at once)
+        if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
 
         const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc) VALUES (?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc).one();
         this.prune(now);

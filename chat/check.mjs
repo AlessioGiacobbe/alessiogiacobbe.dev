@@ -39,10 +39,10 @@ assert.equal(parsePost({ type: 'hello' }).error, 'invalid');
 assert.equal(parsePost(null).error, 'invalid');
 
 // words out: spellings that hide them, and words that only look like them
-for (const text of ['cazzo', 'CAZZZZO', 'c.a.z.z.o', 'che cazzata', 'stronzò', 'sh1t', 'f u c k', 'motherfucker', 'vaffanculo', 'porco dio', 'porcodio', 'diocane', 'fuсk'])
+for (const text of ['cazzo', 'CAZZZZO', 'c.a.z.z.o', 'che cazzata', 'stronzò', 'sh1t', 'f u c k', 'motherfucker', 'vaffanculo', 'porco dio', 'porcodio', 'diocane', 'fuсk', 'ti ammazzo, so dove abiti', 'vi uccido tutti', 'ammazzati'])
     assert.equal(post({ text }).error, 'rude', text);
 assert.equal(post({ nick: 'Stronzo', text: 'ciao' }).error, 'rude');
-for (const text of ['culture e cultura', 'un cocktail', 'Niger', 'shiitake', 'che figata', 'Dickens', 'fire retardant', 'Scunthorpe', 'assistant', 'mercato', 'porca miseria', 'class', 'documento', 'e a casa'])
+for (const text of ['culture e cultura', 'un cocktail', 'Niger', 'shiitake', 'che figata', 'Dickens', 'fire retardant', 'Scunthorpe', 'assistant', 'mercato', 'porca miseria', 'class', 'documento', 'e a casa', 'ammazza che bello', 'ti uccidono le tasse', 'ti ammazzano di lavoro'])
     assert.equal(post({ text }).error, undefined, text);
 
 // a new visitor's name passes the room's own checks, in both languages

@@ -17,6 +17,8 @@
   // npx wrangler secret put CHAT_ADMIN_TOKEN (without one, admin is off)
   "durable_objects": { "bindings": [{ "name": "CHAT_ROOM", "class_name": "ChatRoom" }] },
   "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }],
+  // the chat's second filter, Llama Guard (chat/src/chat.js). Always the real model, also under wrangler dev
+  "ai": { "binding": "AI" },
   "workers_dev": true,
   "routes": [
     { "pattern": "alessiogiacobbe.dev", "custom_domain": true },

@@ -266,7 +266,7 @@ export default function Home() {
                 </Screen>
 
                 <Screen screenRef={bottom} className="ds-grid">
-                    {view !== 'menu' && <h2 className="ds-title pixel">{t(`tabs.${view}`)}</h2>}
+                    {view !== 'menu' && <h2 className={view === 'chat' ? 'visually-hidden' : 'ds-title pixel'}>{t(`tabs.${view}`)}</h2>}
                     {/* keyed: a new view starts scrolled to the top and replays its entrance */}
                     {/* the chat: its drawing pad here, its history on the top screen */}
                     {view === 'chat' ? <Suspense fallback={null}><ChatSection t={t} nick={nick} top={chatTop} /></Suspense> : <ScrollPane key={view}>
