@@ -4,9 +4,9 @@ import { sectionsItems } from '../contents/home';
 export const JOBS = sectionsItems.find(s => s.name === 'where_i_have_worked').items;
 
 // what Handheld prints on each job's card: the logo (or the name) as its title, the years on a badge, the role, the name in a pill
-export const cardLabel = (item, name) => ({
+export const cardLabel = (item, name, present) => ({
     name,
-    period: `${item.since.slice(-4)} - ${item.end ? item.end.slice(-4) : '→'}`,
+    period: `${item.since.slice(-4)} - ${item.end ? item.end.slice(-4) : present}`,
     role: item.role.toLowerCase(),
     color: item.color,
     logo: item.logo,

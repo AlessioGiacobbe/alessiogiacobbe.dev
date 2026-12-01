@@ -119,7 +119,7 @@ export default function Home() {
     const years = new Date().getFullYear() - 2019;
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
-    const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title))), [t]);
+    const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title), t('present'))), [t]);
     const shellNames = useMemo(() => SHELL_NAMES.map(name => t(`colors.${name}`)), [t]);
     const go = useCallback(key => { press('btn_a'); setView(key); }, []);
     // a card goes in (dropped on the console, or tapped in the list): its story opens on the screens
