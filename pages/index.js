@@ -270,12 +270,17 @@ export default function Home() {
                             onTheme={pick('ds-theme', setTheme)} onBrowse={() => { press('btn_a'); setBrowsing(true); }} onBackdrop={pick('ds-backdrop', setBackdrop)} />}
                     </ScrollPane>}
                     {/* the system icons along the bottom edge */}
-                    <nav aria-label={t('settings')} className={`ds-icons ${view === 'menu' ? '' : 'border-t border-[#c9cdd2] bg-white/80 pt-[3px]'}`}>
-                        {view !== 'menu' && <button type="button" onClick={back} className="ds-btn pixel"><FiChevronLeft size={12} strokeWidth={3} />{t('back')}</button>}
-                        {view === 'work' && job && <button type="button" onClick={() => { press('btn_a'); setCard(-1); }} className="ds-btn pixel settle"><FiUpload size={11} strokeWidth={2.5} />{t('eject')}</button>}
+                    <nav aria-label={t('settings')} className={`ds-icons border-t pt-[3px] ${view === 'menu' ? 'border-transparent' : 'border-[#c9cdd2] bg-white/80'}`}>
+                        {/* always there, folded away when not needed (.ds-slide): nothing pops in or jumps */}
+                        <span className={`ds-slide ${view === 'menu' ? 'is-off' : ''}`}>
+                            <button type="button" onClick={back} className="ds-btn pixel"><FiChevronLeft size={12} strokeWidth={3} />{t('back')}</button>
+                        </span>
+                        <span className={`ds-slide ${view === 'work' && job ? '' : 'is-off'}`}>
+                            <button type="button" onClick={() => { press('btn_a'); setCard(-1); }} className="ds-btn pixel"><FiUpload size={11} strokeWidth={2.5} />{t('eject')}</button>
+                        </span>
                         {/* a link to the other locale's page, switched in place (a modified click still opens it) */}
                         <a href={lang === 'it' ? '/' : '/it'} onClick={e => { press('btn_start'); if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); switchTo(lang === 'it' ? 'en' : 'it'); }}
-                            className="ds-btn pixel uppercase" aria-label={lang === 'it' ? 'English' : 'Italiano'}><FiGlobe size={11} strokeWidth={2.5} />{lang === 'it' ? 'en' : 'it'}</a>
+                            className="ds-btn pixel min-w-[38px] uppercase" aria-label={lang === 'it' ? 'English' : 'Italiano'}><FiGlobe size={11} strokeWidth={2.5} />{lang === 'it' ? 'en' : 'it'}</a>
                         <button type="button" onClick={() => { press('btn_select'); setView('themes'); }} className="ds-btn" aria-label={t('tabs.themes')}><FiDroplet size={12} strokeWidth={2.5} /></button>
                         <span className="flex-1" />
                         <a href={CV} download onClick={() => press('btn_x')} className="ds-btn pixel" aria-label={t('download_cv')}><FiFileText size={11} strokeWidth={2.5} />CV</a>
