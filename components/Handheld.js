@@ -25,13 +25,14 @@ const SW = 1.684, SH = SW * 0.75;   // the 4:3 area used inside each screen rece
 const PRESSABLE = ['dpad', 'btn_a', 'btn_b', 'btn_x', 'btn_y', 'btn_start', 'btn_select'];
 const FAR = 2.2;                    // the row's spacing, in device widths, when only the front one shows
 const BROWSE = 1.2, SMALL = 0.5;    // browsing: the spacing, and the consoles' size
-// a game card at the model's scale (35 x 33 mm), and Slot-1 in the model's coordinates: the middle of the base's back
-// edge; a card goes in along +z, label down, contacts first
-const CARD_W = 1.1, CARD_H = 1.04, CARD_D = 0.11;
+// a game card at the model's scale (33 wide, 35 tall, 3.8 thick, in mm), and Slot-1 in the model's coordinates: the middle
+// of the base's back edge; a card goes in along +z, label down, contacts first
+const CARD_W = 1.04, CARD_H = 1.1, CARD_D = 0.11;
 const SLOT = [0, 0.24, -1.234];
 const CARD_Z = 0.7, DRAG_Z = 1.5, ROOM_Z = -0.7;    // the cards' depth at rest and held, and the room's (their shadows)
-// on its front, the sticker (the lower part) and the grip (a raised lip along the top, ridged); a clipped corner
-const LABEL_W = CARD_W - 0.12, LABEL_H = 0.75, LABEL_Y = -CARD_H / 2 + 0.05 + LABEL_H / 2, LIP_H = 0.2, CUT = 0.13;
+// on its front, the sticker almost all of it, in a recess (a raised rim around it, wider below, where an arrow points the
+// way in); measured off a real card
+const LABEL_W = 0.83, LABEL_H = 0.91, LABEL_Y = 0.038, RIM = 0.012;
 
 const clamp = (x, max = 1) => Math.max(0, Math.min(max, x));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -90,22 +91,53 @@ const blob = (g, w, h) => {
     g.fillRect(0, 0, w, h);
 };
 
-// a card's sticker: a band in the company's colour with the years, its logo on its own background (or its name, as
-// big as fits in two lines), the role
-function cardFace(THREE, { name, period, role, color, logoBg = '#fbfbfc' }, fonts, logo) {
+// a card's sticker, laid out like a real one: a white band on top with the maker's name (the site's own), the art (the
+// company's logo, or its name, on its own background; a tab rises into the band), a round badge with the years, the
+// role and the company's name in a pill beside it, a white band below with the card's code
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+function cardFace(THREE, { name, period, role, color, logoBg = '#eef0f2' }, fonts, logo) {
     const w = 512, h = Math.round((w * LABEL_H) / LABEL_W);
-    // text on the band, and the role under the logo: white, or dark on a light colour
+    // white, or dark on a light colour
     const light = hex => [1, 3, 5].reduce((sum, i, j) => sum + [0.2126, 0.7152, 0.0722][j] * (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2, 0) > 0.3;
+    const on = hex => (light(hex) ? '#181818' : '#fff');
     return canvasTexture(THREE, w, h, g => {
-        g.fillStyle = logoBg;
+        g.fillStyle = '#f6f6f3';
         g.fillRect(0, 0, w, h);
-        g.fillStyle = color;
-        g.fillRect(0, 0, w, h * 0.19);
         g.textBaseline = 'middle';
-        g.fillStyle = light(color) ? '#181818' : '#fff';
-        g.font = `800 ${Math.round(h * 0.1)}px ${fonts.body}`;
-        g.fillText(period, w * 0.06, h * 0.1);
-        const box = { x: w * 0.08, y: h * 0.25, w: w * 0.84, h: h * 0.52 };
+
+        // the maker: a light word, letter-spaced, and a heavy one
+        g.fillStyle = '#1b1b1b';
+        g.font = `600 ${Math.round(h * 0.05)}px ${fonts.body}`;
+        g.letterSpacing = `${Math.round(w * 0.012)}px`;
+        const first = 'ALESSIO', firstW = g.measureText(first).width;
+        g.font = `900 ${Math.round(h * 0.08)}px ${fonts.body}`;
+        g.letterSpacing = '0px';
+        const second = 'GIACOBBE', x = (w - firstW - w * 0.015 - g.measureText(second).width) / 2;
+        g.fillText(second, x + firstW + w * 0.015, h * 0.09);
+        g.font = `600 ${Math.round(h * 0.05)}px ${fonts.body}`;
+        g.letterSpacing = `${Math.round(w * 0.012)}px`;
+        g.fillText(first, x, h * 0.092);
+        g.letterSpacing = '0px';
+
+        // the art: its background, the title, light falling across both from below on the right, the edges a little darker
+        const top = h * 0.18, tab = h * 0.16, bottom = h * 0.885;
+        g.save();
+        g.beginPath();
+        g.moveTo(0, top);
+        g.lineTo(w * 0.3, top);
+        g.lineTo(w * 0.33, tab);
+        g.lineTo(w * 0.67, tab);
+        g.lineTo(w * 0.7, top);
+        g.lineTo(w, top);
+        g.lineTo(w, bottom);
+        g.lineTo(0, bottom);
+        g.closePath();
+        g.fillStyle = logoBg;
+        g.fill();
+        g.clip();
+        // the title: the logo, or the name as big as fits in two lines; under the same light, so a logo's own
+        // background melts into the art
+        const box = { x: w * 0.08, y: h * 0.23, w: w * 0.84, h: h * 0.37 };
         g.textAlign = 'center';
         if (logo) {
             const k = Math.min(box.w / logo.width, box.h / logo.height);
@@ -125,51 +157,126 @@ function cardFace(THREE, { name, period, role, color, logoBg = '#fbfbfc' }, font
             g.fillStyle = color;
             lines.forEach((line, i) => g.fillText(line, box.x + box.w / 2, box.y + box.h / 2 + (i - (lines.length - 1) / 2) * size * 1.05));
         }
-        g.fillStyle = light(logoBg) ? '#5d636b' : 'rgb(255 255 255 / 0.85)';
-        g.font = `700 ${Math.round(h * 0.085)}px ${fonts.body}`;
-        g.fillText(role, w / 2, h * 0.87, w * 0.9);
+        const beam = g.createRadialGradient(w * 0.75, h * 0.9, 0, w * 0.75, h * 0.9, w * 0.8);
+        beam.addColorStop(0, 'rgb(255 255 255 / 0.25)');
+        beam.addColorStop(1, 'rgb(255 255 255 / 0)');
+        g.fillStyle = beam;
+        g.fillRect(0, 0, w, h);
+        const edge = g.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.75);
+        edge.addColorStop(0, 'rgb(0 0 0 / 0)');
+        edge.addColorStop(1, 'rgb(0 0 0 / 0.16)');
+        g.fillStyle = edge;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+
+        // the badge: the years, on the company's colour, a white edge and a dotted ring
+        const cx = w * 0.18, cy = h * 0.755, r = w * 0.105;
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = color;
+        g.fill();
+        g.lineWidth = w * 0.008;
+        g.strokeStyle = '#fff';
+        g.stroke();
+        g.beginPath();
+        g.arc(cx, cy, r * 0.8, 0, Math.PI * 2);
+        g.setLineDash([w * 0.006, w * 0.008]);
+        g.lineWidth = w * 0.004;
+        g.strokeStyle = on(color);
+        g.globalAlpha = 0.6;
+        g.stroke();
+        g.globalAlpha = 1;
+        g.setLineDash([]);
+        const [from, to] = period.split(' - ');
+        g.textAlign = 'center';
+        g.fillStyle = on(color);
+        g.font = `900 ${Math.round(w * 0.048)}px ${fonts.body}`;
+        g.fillText(from, cx, cy - w * 0.025);
+        g.fillText(to, cx, cy + w * 0.028);
+
+        // the role, and the name in a pill
+        g.textAlign = 'left';
+        g.fillStyle = light(logoBg) ? '#2b2f35' : '#fff';
+        g.font = `800 ${Math.round(w * 0.042)}px ${fonts.body}`;
+        g.fillText(role, w * 0.33, h * 0.74, w * 0.6);
+        g.font = `900 ${Math.round(w * 0.034)}px ${fonts.body}`;
+        const pillW = Math.min(g.measureText(name).width, w * 0.55) + w * 0.05, pillH = w * 0.062;
+        g.beginPath();
+        g.roundRect(w * 0.33, h * 0.815 - pillH / 2, pillW, pillH, pillH / 2);
+        g.fillStyle = color;
+        g.fill();
+        g.lineWidth = w * 0.006;
+        g.strokeStyle = '#fff';
+        g.stroke();
+        g.fillStyle = on(color);
+        g.fillText(name, w * 0.355, h * 0.817, w * 0.55);
+
+        // the code, as a real card's: maker, game, region
+        g.textAlign = 'right';
+        g.fillStyle = '#1b1b1b';
+        g.font = `500 ${Math.round(w * 0.05)}px ${MONO}`;
+        g.letterSpacing = `${Math.round(w * 0.008)}px`;
+        g.fillText(`AGD-${(name.normalize('NFD').replace(/[^A-Za-z]/g, '') + 'XXXX').slice(0, 4).toUpperCase()}-ITA`, w * 0.94, h * 0.943);
+        g.letterSpacing = '0px';
     });
 }
 
-// a game card's outline: rounded corners, the top right one clipped
-function cardShape(THREE) {
-    const s = new THREE.Shape(), x0 = -CARD_W / 2, x1 = CARD_W / 2, y0 = -CARD_H / 2, y1 = CARD_H / 2, r = 0.035;
-    s.moveTo(x0 + r, y0);
+// the back: moulded lettering (raised, lit from the top left) and a printed batch code; clear everywhere else
+function cardBack(THREE, fonts) {
+    const w = 512, h = Math.round((w * CARD_H) / CARD_W);
+    return canvasTexture(THREE, w, h, g => {
+        const raised = draw => {
+            g.save();
+            for (const [d, style] of [[1.5, 'rgb(0 0 0 / 0.55)'], [-1.5, 'rgb(255 255 255 / 0.32)']]) {
+                g.setTransform(1, 0, 0, 1, d, d);
+                g.fillStyle = g.strokeStyle = style;
+                draw();
+            }
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.globalCompositeOperation = 'destination-out';
+            g.fillStyle = g.strokeStyle = '#000';
+            draw();
+            g.restore();
+        };
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        const ow = w * 0.57, oh = h * 0.17, oy = h * 0.255;
+        g.lineWidth = w * 0.012;
+        raised(() => {
+            g.beginPath();
+            g.roundRect((w - ow) / 2, oy - oh / 2, ow, oh, oh / 2);
+            g.stroke();
+        });
+        g.font = `900 ${Math.round(h * 0.085)}px ${fonts.body}`;
+        raised(() => g.fillText('giacobbe', w / 2, oy, ow * 0.8));
+        g.font = `800 ${Math.round(h * 0.055)}px ${fonts.body}`;
+        raised(() => g.fillText('AGD-005 MADE IN ITALY', w / 2, h * 0.44, w * 0.74));
+        g.font = `500 ${Math.round(h * 0.05)}px ${MONO}`;
+        g.letterSpacing = `${Math.round(w * 0.006)}px`;
+        g.fillStyle = 'rgb(12 12 14 / 0.85)';
+        g.fillText('AGXPN0J20', w / 2, h * 0.575);
+    });
+}
+
+// a card's outline, or its sticker's: a rounded rectangle with the bottom left corner clipped (cx along, cy up); the
+// card's also has a notch in its right side, near the bottom (the slot's latch)
+function cardShape(THREE, w, h, r, cx, cy, notch = false, Kind = THREE.Shape) {
+    const s = new Kind(), x0 = -w / 2, x1 = w / 2, y0 = -h / 2, y1 = h / 2;
+    s.moveTo(x0 + cx, y0);
     s.lineTo(x1 - r, y0);
     s.quadraticCurveTo(x1, y0, x1, y0 + r);
-    s.lineTo(x1, y1 - CUT);
-    s.lineTo(x1 - CUT, y1);
+    if (notch) {
+        s.lineTo(x1, y0 + 0.03);
+        s.lineTo(x1 - 0.015, y0 + 0.04);
+        s.lineTo(x1 - 0.015, y0 + 0.115);
+        s.lineTo(x1, y0 + 0.125);
+    }
+    s.lineTo(x1, y1 - r);
+    s.quadraticCurveTo(x1, y1, x1 - r, y1);
     s.lineTo(x0 + r, y1);
     s.quadraticCurveTo(x0, y1, x0, y1 - r);
-    s.lineTo(x0, y0 + r);
-    s.quadraticCurveTo(x0, y0, x0 + r, y0);
-    return s;
-}
-
-// the grip along the top of the front, inside the outline
-function lipShape(THREE) {
-    const s = new THREE.Shape(), x0 = -CARD_W / 2 + 0.05, x1 = CARD_W / 2 - 0.05, y1 = CARD_H / 2 - 0.04, y0 = y1 - LIP_H;
-    s.moveTo(x0, y0);
-    s.lineTo(x1, y0);
-    s.lineTo(x1, y1 - CUT + 0.03);
-    s.lineTo(x1 - CUT + 0.03, y1);
-    s.lineTo(x0 + 0.02, y1);
-    s.quadraticCurveTo(x0, y1, x0, y1 - 0.02);
+    s.lineTo(x0, y0 + cy);
     s.closePath();
-    return s;
-}
-
-function roundedRect(THREE, w, h, r) {
-    const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
-    s.moveTo(x + r, y);
-    s.lineTo(x + w - r, y);
-    s.quadraticCurveTo(x + w, y, x + w, y + r);
-    s.lineTo(x + w, y + h - r);
-    s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    s.lineTo(x + r, y + h);
-    s.quadraticCurveTo(x, y + h, x, y + h - r);
-    s.lineTo(x, y + r);
-    s.quadraticCurveTo(x, y, x + r, y);
     return s;
 }
 
@@ -500,23 +607,30 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const ghostDevice = new THREE.Group().add(ghost), ghostLid = ghost.getObjectByName('lid');
             penScene.add(ghostDevice);
 
-            // the cards: dark plastic, bevelled, with a clipped corner; on the front a ridged grip along the top and the
-            // sticker drawn by cardFace; on the back, the contacts along the bottom edge (they go in first)
+            // the cards: dark plastic, bevelled, a corner clipped and a notch in one side; on the front the sticker drawn by
+            // cardFace in its recess, and the arrow; on the back the lettering (cardBack) and the contacts along the bottom
+            // edge (they go in first), 17, ribs between them
             const bevel = 0.016, card3d = (shape, depth, b = bevel) => {
                 const g = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * b, bevelThickness: b, bevelSize: b * 0.8, bevelSegments: 3, curveSegments: 6 });
                 return g.translate(0, 0, -(depth - 2 * b) / 2);
             };
-            // the shell (body, grip, ridges) is one geometry, and so are the pins: a few draw calls a card, not sixteen
+            // the shell (body, rim, ribs) is one geometry, and so are the pins: a few draw calls a card, not forty
+            const frame = cardShape(THREE, CARD_W - 2 * RIM, CARD_H - 2 * RIM, 0.028, 0.068, 0.092, true);
+            frame.holes.push(new THREE.Path(cardShape(THREE, LABEL_W + 2 * RIM, LABEL_H + 2 * RIM, 0.026, 0.05, 0.068).getPoints(6).map(p => p.setY(p.y + LABEL_Y))));
+            const arrow = new THREE.Shape([new THREE.Vector2(-0.028, 0.014), new THREE.Vector2(0.028, 0.014), new THREE.Vector2(0, -0.014)]);
+            const PINS = 17, WINDOW_W = CARD_W * 0.86, WINDOW_H = 0.22, WINDOW_Y = -CARD_H / 2 + 0.15, pitch = WINDOW_W / PINS;
             const shellGeometry = mergeGeometries([
-                card3d(cardShape(THREE), CARD_D),
-                card3d(lipShape(THREE), 0.03, 0.008).translate(0, 0, CARD_D / 2),
-                ...[0, 1, 2, 3].map(r => new THREE.BoxGeometry(CARD_W * 0.5, 0.014, 0.012).toNonIndexed().translate(-0.04, CARD_H / 2 - 0.08 - r * 0.042, CARD_D / 2 + 0.016)),
+                card3d(cardShape(THREE, CARD_W, CARD_H, 0.035, 0.075, 0.1, true), CARD_D),
+                card3d(frame, 0.016, 0.004).translate(0, 0, CARD_D / 2 + 0.004),
+                ...[...Array(PINS - 1)].map((_, r) => new THREE.BoxGeometry(0.012, WINDOW_H, 0.01).toNonIndexed().translate((r - (PINS - 2) / 2) * pitch, WINDOW_Y, -CARD_D / 2 - 0.004)),
             ]);
-            const labelGeometry = new THREE.ShapeGeometry(roundedRect(THREE, LABEL_W, LABEL_H, 0.03), 6);
+            const labelGeometry = new THREE.ShapeGeometry(cardShape(THREE, LABEL_W, LABEL_H, 0.02, 0.04, 0.056), 6);
             const uv = labelGeometry.attributes.uv;  // the shape's own coordinates: mapped onto the sticker
             for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / LABEL_W + 0.5, uv.getY(i) / LABEL_H + 0.5);
-            const pinsGeometry = mergeGeometries([...Array(9)].map((_, p) => new THREE.PlaneGeometry(0.055, 0.12).translate((p - 4) * 0.084, 0, 0.001)));
-            const windowGeometry = new THREE.PlaneGeometry(CARD_W * 0.78, 0.16);
+            const pinsGeometry = mergeGeometries([...Array(PINS)].map((_, p) => new THREE.PlaneGeometry(pitch * 0.64, WINDOW_H * 0.86).translate((p - (PINS - 1) / 2) * pitch, 0, 0.001)));
+            const windowGeometry = new THREE.PlaneGeometry(WINDOW_W, WINDOW_H);
+            const backGeometry = new THREE.PlaneGeometry(CARD_W, CARD_H);
+            const arrowGeometry = new THREE.ShapeGeometry(arrow).translate(0, -CARD_H / 2 + 0.085, CARD_D / 2 + 0.014);   // sunk into the rim
             // the shell's plastic has a fine grain, like a real card's: a noise tile as bump and roughness
             const grain = canvasTexture(THREE, 128, 128, (g, w, h) => {
                 const pixels = g.createImageData(w, h);
@@ -532,6 +646,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const plastic = new THREE.MeshPhysicalMaterial({ color: '#34373d', roughness: 0.65, roughnessMap: grain, bumpMap: grain, bumpScale: 0.15, clearcoat: 0.2, clearcoatRoughness: 0.55 });
             const gold = new THREE.MeshStandardMaterial({ color: '#d9b25a', metalness: 1, roughness: 0.3 });
             const recess = new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.8 });
+            const lettering = new THREE.MeshStandardMaterial({ map: cardBack(THREE, fonts), transparent: true, depthWrite: false, roughness: 0.65 });
             const cards = live.current.cardInfo.map((info, i) => {
                 const map = cardFace(THREE, info, fonts, logos[i]);
                 map.anisotropy = pen.capabilities.getMaxAnisotropy();
@@ -539,10 +654,13 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 const label = new THREE.Mesh(labelGeometry, new THREE.MeshPhysicalMaterial({ map, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.3 }));
                 label.position.set(0, LABEL_Y, CARD_D / 2 + 0.002);
                 const contacts = new THREE.Mesh(windowGeometry, recess);
-                contacts.position.set(0, -CARD_H / 2 + 0.11, -CARD_D / 2 - 0.002);
+                contacts.position.set(0, WINDOW_Y, -CARD_D / 2 - 0.002);
                 contacts.rotation.y = Math.PI;
                 contacts.add(new THREE.Mesh(pinsGeometry, gold));
-                group.add(label, contacts);
+                const back = new THREE.Mesh(backGeometry, lettering);
+                back.position.z = -CARD_D / 2 - 0.0015;
+                back.rotation.y = Math.PI;
+                group.add(label, contacts, back, new THREE.Mesh(arrowGeometry, recess));
                 cardScene.add(group);
                 return {
                     i, group, shadow: makeShadow(cardScene), state: 'home', u: 0, face: 1, lift: 0, roll: 0,
