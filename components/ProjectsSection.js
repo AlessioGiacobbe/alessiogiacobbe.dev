@@ -31,6 +31,7 @@ export default function ProjectsSection() {
                                 {primaryLink ? (
                                     <a href={primaryLink.link} target="_blank" rel="noopener noreferrer"
                                         className="after:absolute after:inset-0">
+                                        {item.icon && <TopicIcon iconName={item.icon} size={16} className="mr-1.5 inline-block align-[-2px]" />}
                                         {t(item.title)}
                                     </a>
                                 ) : t(item.title)}
@@ -39,7 +40,7 @@ export default function ProjectsSection() {
                                 <div className="relative z-10 flex gap-1 self-start">
                                     {item.links.map(link => (
                                         <a key={link.link} href={link.link} target="_blank" rel="noopener noreferrer"
-                                            aria-label={`${t(item.title)} on ${LINK_LABELS[link.icon]}`}
+                                            aria-label={`${t(item.title)} on ${link.label ?? LINK_LABELS[link.icon]}`}
                                             className="link p-2">
                                             <TopicIcon iconName={link.icon} size={16} />
                                         </a>

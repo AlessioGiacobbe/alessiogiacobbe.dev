@@ -4,6 +4,7 @@ import {
     SiGoogleplay, SiAppstore,
 } from 'react-icons/si';
 import { FiMail, FiFileText, FiTwitter, FiGithub, FiArrowUpRight } from 'react-icons/fi';
+import { LuCitrus, LuNavigation2 } from 'react-icons/lu';
 
 const icons = {
     react:       SiReact,
@@ -23,6 +24,8 @@ const icons = {
     document:    FiFileText,
     googlePlay:  SiGoogleplay,
     appStore:    SiAppstore,
+    lemon:       LuCitrus,
+    ship:        LuNavigation2,
 };
 
 function TopicIcon({ iconName, size = 20, className = "" }) {

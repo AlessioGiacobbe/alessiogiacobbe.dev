@@ -16,7 +16,20 @@ export const sectionsItems = [
   },
   {
     name: "things_i_did",
+    // `icon` (optional) goes beside the title; a link's `label` names it for screen readers when its icon doesn't say where it goes
     items: [
+      {
+        title: "squeeze",
+        description: "squeeze_descr",
+        icon: "lemon",
+        links: [{ icon: "lemon", label: "itch.io", link: "https://alessiogiacobbe.itch.io/squeeze" }]
+      },
+      {
+        title: "gravity_swinger",
+        description: "gravity_swinger_descr",
+        icon: "ship",
+        links: [{ icon: "ship", label: "itch.io", link: "https://alessiogiacobbe.itch.io/gravity-swinger" }]
+      },
       {
         title: "formarsi_bene",
         description: "formarsi_bene_descr",
