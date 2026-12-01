@@ -122,6 +122,14 @@ export default function ChatSection({ t, nick, top, url }) {
         paint(canvas.current, bits.current);
         setInked(false);
     };
+    // a sent drawing lifts off towards the history above and fades, then the sheet is clean
+    const lift = () => {
+        const el = canvas.current;
+        if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return wipe();
+        const a = el.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-24px)', opacity: 0 }],
+            { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' });
+        a.onfinish = () => { wipe(); a.cancel(); };
+    };
     // the latest message onto the sheet, to answer on it
     const copy = () => {
         const last = messages.at(-1);
@@ -142,7 +150,7 @@ export default function ChatSection({ t, nick, top, url }) {
                 pending.current = null;
                 setBusy(false);
                 setText(now => (now === sent ? '' : now));   // unless you've started the next one
-                wipe();
+                lift();
                 stick.current = true;
             } else setSaid(message.text ? t('chat.said', { nick: message.nick, text: message.text }) : t('chat.doodle_by', { nick: message.nick }));
             setMessages(list => [...list, message].slice(-HISTORY));
@@ -241,7 +249,7 @@ export default function ChatSection({ t, nick, top, url }) {
     const action = (label, onClick, icon, className = 'h-[26px]', type = 'button', disabled = false) => (
         <button type={type} onClick={onClick} disabled={disabled} aria-label={label} title={label} className={`ds-btn w-6 px-0 disabled:opacity-50 ${className}`}>{icon}</button>
     );
-    const dot = px => <span aria-hidden="true" className="block rounded-[1px] bg-current" style={{ width: px, height: px }} />;
+    const dot = px => <span aria-hidden="true" className="block rounded-full bg-current" style={{ width: px, height: px }} />;
 
     const history = (
         <ScrollPane>
@@ -273,9 +281,10 @@ export default function ChatSection({ t, nick, top, url }) {
             <p aria-live="polite" className="visually-hidden">{said}</p>
 
             <form onSubmit={submit} className="flex min-h-0 flex-1 items-center justify-center gap-[3px] px-1">
-                <div role="group" aria-label={t('chat.tools')} className="flex flex-col gap-1">
+                <div role="group" aria-label={t('chat.tools')} className="flex h-[194px] flex-col gap-1">
                     {toggle(t('chat.pen'), tool === 'pen', () => setTool('pen'), <LuPencil size={13} strokeWidth={2.5} aria-hidden="true" />)}
                     {toggle(t('chat.eraser'), tool === 'eraser', () => setTool('eraser'), <LuEraser size={13} strokeWidth={2.5} aria-hidden="true" />)}
+                    <span aria-hidden="true" className="mx-1 my-0.5 border-t border-[#c9cdd2]" />
                     {toggle(t('chat.thick'), size === 'thick', () => setSize('thick'), dot(8))}
                     {toggle(t('chat.thin'), size === 'thin', () => setSize('thin'), dot(4))}
                 </div>
@@ -285,16 +294,18 @@ export default function ChatSection({ t, nick, top, url }) {
                         className="absolute inset-0 h-[192px] w-[256px] cursor-crosshair touch-none [image-rendering:pixelated]" />
                     <input value={text} onChange={e => setText(e.target.value)} maxLength={MAX_TEXT} placeholder={t('chat.placeholder')}
                         aria-label={t('chat.message')} enterKeyHint="send" autoComplete="off"
-                        className="absolute inset-x-0 top-0 h-[23px] bg-transparent px-2 text-[13px] font-semibold placeholder:text-[#9ea3aa] focus:shadow-[inset_0_-2px_0_var(--ds-accent)] focus:outline-none" />
+                        className="absolute inset-x-0 top-0 h-[23px] px-2 text-[13px] font-semibold [background-color:color-mix(in_srgb,var(--ds-accent)_8%,#fff)] placeholder:text-[#6f757d] focus:shadow-[inset_0_-2px_0_var(--ds-accent)] focus:outline-none" />
                     <p role="status" className="pointer-events-none absolute inset-x-1 bottom-1.5 text-center">
                         {shown && <span className="settle inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1.5 text-[11px] font-bold leading-5 text-[#3a4048]">{shown}</span>}
                     </p>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                    {action(t('chat.send'), undefined, <FiSend size={13} strokeWidth={2.5} aria-hidden="true" />, 'h-[60px]', 'submit', !ready)}
+                <div className="flex h-[194px] flex-col gap-1">
+                    {/* Send is the one filled button once there's something to send */}
+                    {action(t('chat.send'), undefined, <FiSend size={14} strokeWidth={2.5} aria-hidden="true" />,
+                        `h-[60px] ${ready ? 'border-[var(--ds-ink)] text-white [background:var(--ds-ink)] shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_0_rgb(0_0_0/0.15)]' : ''}`, 'submit', !ready)}
                     {action(t('chat.copy'), copy, <FiCopy size={12} strokeWidth={2.5} aria-hidden="true" />, 'h-[26px]', 'button', !messages.length)}
-                    {action(t('chat.clear'), () => { wipe(); setText(''); }, <FiTrash2 size={12} strokeWidth={2.5} aria-hidden="true" />, 'h-[26px]', 'button', !inked && !text)}
+                    {action(t('chat.clear'), () => { wipe(); setText(''); }, <FiTrash2 size={12} strokeWidth={2.5} aria-hidden="true" />, 'mt-auto h-[26px]', 'button', !inked && !text)}
                 </div>
             </form>
         </>
