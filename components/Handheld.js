@@ -1,0 +1,1229 @@
+import { useEffect, useRef } from 'react';
+import { BACKDROP_FRAGMENT, BACKDROP_VERTEX, backdropValues } from './backdrop';
+
+// The handheld is a real model (public/ds.glb, exported from Blender by scripts/export_ds.py) in a three.js scene.
+// On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch or (shut) any click toggle it.
+// It floats: it bobs, and a press anywhere on it (or on the page, below) knocks it back a little on a spring.
+// Its buttons work both ways: a click on one calls onButton(name, direction), and a `ds-press` window event
+// ({ detail: { name, dir } }) moves one, so the page can show the press behind any action.
+// The other console colours (`shells`, named by `shellNames`) only show while `browsing`: the lid shuts and the row
+// comes in as a carousel of small shut consoles, each labelled, moved by a drag, a swipe, the wheel or the d-pad
+// (onCentre(i) reports the one in the middle); a tap on one picks it, onPickShell(i): the page's new `shellIndex`
+// zooms back in and opens, and the others shrink away.
+// `cards` are game cards, floating beside the console while `working` (the work view), always turned to the camera.
+// Drag one over the console and let go, and it asks for it (onInsert(i)); `card` is the one inside. Swapping, the lid
+// shuts, the console tips its back edge towards the card, the old one pops out and the new one clicks into Slot-1,
+// then it sits back up and opens.
+// The top screen shows the low-poly head at handheld resolution; both screens' DOM (bubble, menu) is placed in 3D
+// by CSS3DRenderer, so it stays sharp, clickable and indexable.
+const OPEN = -2.78;                 // lid angle when open; 0 is shut
+const SPIN = 1.4;                   // seconds of the spinning entrance
+const END = 1.15;                   // seconds from shut to open and lit; closing plays it backwards
+const ON = 0.85;                    // point of that where the screens' content appears
+const UI = 320;                     // the screens' DOM is laid out at 320x240 and zoomed to the screen's size
+const SW = 1.684, SH = SW * 0.75;   // the 4:3 area used inside each screen recess (model units)
+const PRESSABLE = ['dpad', 'btn_a', 'btn_b', 'btn_x', 'btn_y', 'btn_start', 'btn_select'];
+const FAR = 2.2;                    // the row's spacing, in device widths, when only the front one shows
+const BROWSE = 1.2, SMALL = 0.5;    // browsing: the spacing, and the consoles' size
+// a game card at the model's scale (35 x 33 mm), and Slot-1 in the model's coordinates: the middle of the base's back
+// edge; a card goes in along +z, label down, contacts first
+const CARD_W = 1.1, CARD_H = 1.04, CARD_D = 0.11;
+const SLOT = [0, 0.24, -1.234];
+const CARD_Z = 0.7, DRAG_Z = 1.5, ROOM_Z = -0.7;    // the cards' depth at rest and held, and the room's (their shadows)
+// on its front, the sticker (the lower part) and the grip (a raised lip along the top, ridged); a clipped corner
+const LABEL_W = CARD_W - 0.12, LABEL_H = 0.75, LABEL_Y = -CARD_H / 2 + 0.05 + LABEL_H / 2, LIP_H = 0.2, CUT = 0.13;
+
+const clamp = (x, max = 1) => Math.max(0, Math.min(max, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeBack = x => { const u = clamp(x) - 1; return 1 + 2.5 * u * u * u + 1.5 * u * u; };
+const within = (x, max) => Math.max(-max, Math.min(max, x));
+
+function canvasTexture(THREE, w, h, draw) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
+// a soft studio, only seen in reflections: a panorama of gradients and glows (no edges anywhere, so the coat never
+// shows a hard line), bright above, a soft horizon, light from the floor. Equirect: u 0.5 is +x, 0.75 is +z (towards you)
+function studio(THREE) {
+    const texture = canvasTexture(THREE, 512, 256, (g, w, h) => {
+        const sky = g.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#ffffff');
+        sky.addColorStop(0.5, '#98a1af');
+        sky.addColorStop(1, '#dfe3e9');
+        g.fillStyle = sky;
+        g.fillRect(0, 0, w, h);
+        const glow = (u, v, r, a) => {
+            const x = u * w, y = (1 - v) * h, grad = g.createRadialGradient(x, y, 0, x, y, r * w);
+            grad.addColorStop(0, `rgba(255,255,255,${a})`);
+            grad.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = grad;
+            g.fillRect(0, 0, w, h);
+        };
+        glow(0.835, 0.69, 0.16, 1);     // key, high on the left in front
+        glow(0.772, 0.6, 0.24, 0.55);   // fill above the camera
+        glow(0.56, 0.53, 0.1, 0.6);     // the right side: an edge highlight
+    });
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    return texture;
+}
+
+// the shadows on the room: a blurred rounded rectangle (60% of the texture), stretched to the thing's size behind it
+const halo = (g, w, h) => {
+    g.filter = `blur(${w * 0.1}px)`;
+    g.fillStyle = 'rgb(20,28,48)';
+    g.beginPath();
+    g.roundRect(w * 0.2, h * 0.2, w * 0.6, h * 0.6, w * 0.06);
+    g.fill();
+};
+
+const blob = (g, w, h) => {
+    const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    r.addColorStop(0, 'rgba(8,16,40,0.55)');
+    r.addColorStop(1, 'rgba(8,16,40,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, w, h);
+};
+
+// a card's sticker: a band in the company's colour with the years, its logo on its own background (or its name, as
+// big as fits in two lines), the role
+function cardFace(THREE, { name, period, role, color, logoBg = '#fbfbfc' }, fonts, logo) {
+    const w = 512, h = Math.round((w * LABEL_H) / LABEL_W);
+    // text on the band, and the role under the logo: white, or dark on a light colour
+    const light = hex => [1, 3, 5].reduce((sum, i, j) => sum + [0.2126, 0.7152, 0.0722][j] * (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2, 0) > 0.3;
+    return canvasTexture(THREE, w, h, g => {
+        g.fillStyle = logoBg;
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = color;
+        g.fillRect(0, 0, w, h * 0.19);
+        g.textBaseline = 'middle';
+        g.fillStyle = light(color) ? '#181818' : '#fff';
+        g.font = `800 ${Math.round(h * 0.1)}px ${fonts.body}`;
+        g.fillText(period, w * 0.06, h * 0.1);
+        const box = { x: w * 0.08, y: h * 0.25, w: w * 0.84, h: h * 0.52 };
+        g.textAlign = 'center';
+        if (logo) {
+            const k = Math.min(box.w / logo.width, box.h / logo.height);
+            g.drawImage(logo, box.x + (box.w - logo.width * k) / 2, box.y + (box.h - logo.height * k) / 2, logo.width * k, logo.height * k);
+        } else {
+            let size = box.h * 0.62, lines = [];
+            for (; size > 24; size -= 4) {
+                g.font = `900 ${size}px ${fonts.body}`;
+                lines = [];
+                for (const word of name.split(' ')) {
+                    const joined = lines.length ? `${lines.at(-1)} ${word}` : word;
+                    if (lines.length && g.measureText(joined).width <= box.w) lines[lines.length - 1] = joined;
+                    else lines.push(word);
+                }
+                if (lines.length * size * 1.05 <= box.h && lines.every(l => g.measureText(l).width <= box.w)) break;
+            }
+            g.fillStyle = color;
+            lines.forEach((line, i) => g.fillText(line, box.x + box.w / 2, box.y + box.h / 2 + (i - (lines.length - 1) / 2) * size * 1.05));
+        }
+        g.fillStyle = light(logoBg) ? '#5d636b' : 'rgb(255 255 255 / 0.85)';
+        g.font = `700 ${Math.round(h * 0.085)}px ${fonts.body}`;
+        g.fillText(role, w / 2, h * 0.87, w * 0.9);
+    });
+}
+
+// a game card's outline: rounded corners, the top right one clipped
+function cardShape(THREE) {
+    const s = new THREE.Shape(), x0 = -CARD_W / 2, x1 = CARD_W / 2, y0 = -CARD_H / 2, y1 = CARD_H / 2, r = 0.035;
+    s.moveTo(x0 + r, y0);
+    s.lineTo(x1 - r, y0);
+    s.quadraticCurveTo(x1, y0, x1, y0 + r);
+    s.lineTo(x1, y1 - CUT);
+    s.lineTo(x1 - CUT, y1);
+    s.lineTo(x0 + r, y1);
+    s.quadraticCurveTo(x0, y1, x0, y1 - r);
+    s.lineTo(x0, y0 + r);
+    s.quadraticCurveTo(x0, y0, x0 + r, y0);
+    return s;
+}
+
+// the grip along the top of the front, inside the outline
+function lipShape(THREE) {
+    const s = new THREE.Shape(), x0 = -CARD_W / 2 + 0.05, x1 = CARD_W / 2 - 0.05, y1 = CARD_H / 2 - 0.04, y0 = y1 - LIP_H;
+    s.moveTo(x0, y0);
+    s.lineTo(x1, y0);
+    s.lineTo(x1, y1 - CUT + 0.03);
+    s.lineTo(x1 - CUT + 0.03, y1);
+    s.lineTo(x0 + 0.02, y1);
+    s.quadraticCurveTo(x0, y1, x0, y1 - 0.02);
+    s.closePath();
+    return s;
+}
+
+function roundedRect(THREE, w, h, r) {
+    const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+    s.moveTo(x + r, y);
+    s.lineTo(x + w - r, y);
+    s.quadraticCurveTo(x + w, y, x + w, y + r);
+    s.lineTo(x + w, y + h - r);
+    s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h);
+    s.quadraticCurveTo(x, y + h, x, y + h - r);
+    s.lineTo(x, y + r);
+    s.quadraticCurveTo(x, y, x + r, y);
+    return s;
+}
+
+// the mesh built by scripts/make_head.py: textured front, flat-coloured back, per-vertex jaw weights
+function buildHead(THREE, data, texture) {
+    const part = ({ position, index, uv, color }, material) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+        if (uv) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        if (color) geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+        geometry.setIndex(index);
+        return new THREE.Mesh(geometry, material);
+    };
+    const front = part(data.front, new THREE.MeshLambertMaterial({ map: texture, flatShading: true }));
+    const back = part(data.back, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const rest = [data.front.position.slice(), data.back.position.slice()];
+    const setJaw = open => [front, back].forEach((mesh, m) => {
+        const pos = mesh.geometry.attributes.position;
+        const weights = m ? data.back.jaw : data.front.jaw;
+        for (let i = 0; i < pos.count; i++) pos.setY(i, rest[m][i * 3 + 1] - weights[i] * open);
+        pos.needsUpdate = true;
+    });
+    return { head: new THREE.Group().add(front, back), setJaw };
+}
+
+export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop,
+    onToggle, onButton, onPickShell, onCentre, onInsert, onReady, onFail }) {
+    const mount = useRef(null);
+    const labels = useRef(null);
+    const live = useRef({});
+    live.current = { open, talking, shells, shellIndex, working, browsing, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onCentre, onInsert };
+
+    useEffect(() => {
+        const el = mount.current, topEl = top.current, bottomEl = bottom.current;
+        const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const fine = motion && window.matchMedia('(pointer: fine)').matches;
+        let disposed = false, raf, cleanup = () => {};
+
+        (async () => {
+            // the cards' labels are drawn on canvases, in the page's font (styles/fonts.css names it)
+            const root = getComputedStyle(document.documentElement);
+            const fonts = { body: root.getPropertyValue('--font-body').trim() || 'sans-serif' };
+            const image = src => new Promise(resolve => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+            // everything downloads at once (the model is preloaded by _document.js), three.js included
+            const [THREE, { CSS3DRenderer, CSS3DObject }, { GLTFLoader }, { MeshoptDecoder }, { mergeVertices, mergeGeometries }, { GTAOPass }, data, logos, , glb, face] = await Promise.all([
+                import('three'),
+                import('three/examples/jsm/renderers/CSS3DRenderer.js'),
+                import('three/examples/jsm/loaders/GLTFLoader.js'),
+                import('three/examples/jsm/libs/meshopt_decoder.module.js'),   // the model is meshopt-compressed
+                import('three/examples/jsm/utils/BufferGeometryUtils.js'),
+                import('three/examples/jsm/postprocessing/GTAOPass.js'),
+                fetch('/head.json').then(r => r.json()),
+                Promise.all(live.current.cardInfo.map(c => (c.logo ? image(c.logo) : null))),
+                document.fonts.load(`900 40px ${fonts.body}`).catch(() => {}),
+                fetch('/ds.glb').then(r => r.arrayBuffer()),
+                new Promise((resolve, reject) => Object.assign(new Image(), { onload: e => resolve(e.target), onerror: reject, src: '/head.png' })),
+            ]);
+            const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb, '');
+            if (disposed) return;
+            const headTexture = new THREE.Texture(face);
+            headTexture.needsUpdate = true;
+            headTexture.colorSpace = THREE.SRGBColorSpace;
+            headTexture.magFilter = headTexture.minFilter = THREE.NearestFilter;
+            headTexture.generateMipmaps = false;
+
+            // three layers sharing one camera: room and device (WebGL) < screens (DOM) < cards (WebGL).
+            // The top one draws the device again as depth only, so a card can pass behind it or go into its slot
+            const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            const css = new CSS3DRenderer();
+            const pen = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            for (const r of [gl, pen]) {
+                r.toneMapping = THREE.NeutralToneMapping;
+                r.autoClear = false;
+                // at least 1.5x, so the edges stay smooth on 1x screens too
+                r.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio)));
+            }
+            for (const node of [gl.domElement, css.domElement, pen.domElement]) {
+                Object.assign(node.style, { position: 'absolute', inset: '0' });
+                el.appendChild(node);
+            }
+            css.domElement.style.pointerEvents = 'none';
+            pen.domElement.style.pointerEvents = 'none';
+            gl.domElement.style.touchAction = 'none';   // a drag on the room moves a card, not the page
+            const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+
+            // the room: a full-screen backdrop (backdrop.js), morphing into the next one when it changes
+            const bgUniforms = Object.fromEntries([['uMix', 0], ['uFade', 0], ['uPixel', 4], ['uSize', new THREE.Vector2()], ['uPhase', new THREE.Vector4()],
+                ['uAlphaA', 0], ['uAlphaB', 0], ['uPalA', []], ['uPalB', []], ['uLayA', []], ['uLayB', []]].map(([k, value]) => [k, { value }]));
+            const side = (prefix, name, other) => {
+                const { palette, layers, alpha } = backdropValues(name, other);
+                bgUniforms[`uPal${prefix}`].value = palette.map(c => new THREE.Vector3(...c));
+                bgUniforms[`uLay${prefix}`].value = layers.map(v => new THREE.Vector4(...v));
+                bgUniforms[`uAlpha${prefix}`].value = alpha;
+            };
+            let bgFrom = live.current.backdrop, bgTo = bgFrom, bgMix = 0;
+            const sides = () => { side('A', bgFrom, bgTo); side('B', bgTo, bgFrom); };
+            sides();
+            const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+                vertexShader: BACKDROP_VERTEX, fragmentShader: BACKDROP_FRAGMENT, uniforms: bgUniforms,
+                transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+            }));
+            bg.frustumCulled = false;
+            const bgScene = new THREE.Scene().add(bg), bgCamera = new THREE.Camera();
+            // drawn at its own coarse resolution (one texel per backdrop pixel), then stretched over the view unfiltered
+            const bgTarget = new THREE.WebGLRenderTarget(1, 1, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false });
+            const blit = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+                vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+                fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }',
+                uniforms: { map: { value: bgTarget.texture } }, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+            }));
+            blit.frustumCulled = false;
+            const blitScene = new THREE.Scene().add(blit);
+
+            const scene = new THREE.Scene();
+            const pmrem = new THREE.PMREMGenerator(gl);
+            const env = pmrem.fromEquirectangular(studio(THREE)).texture;
+            scene.environment = env;
+            // a product shot: a warm lamp high on the left, close enough that its light falls off across the console (as in
+            // a photo, not the even light of a render), a cool rim from behind on the right that draws the edges, and a
+            // little light from the sky and the floor
+            const sun = new THREE.DirectionalLight('#fff1df', 0.5);
+            sun.position.set(-3, 5, 6);
+            const lamp = new THREE.PointLight('#ffe9d2', 170, 0, 2);
+            lamp.position.set(-6, 8, 10);
+            const rim = new THREE.DirectionalLight('#d7e4ff', 1.1);
+            rim.position.set(5, 3, -6);
+            const sky = new THREE.HemisphereLight('#ffffff', '#8c8075', 0.35);
+            scene.add(sun, lamp, rim, sky);
+
+            // the source materials are Cycles diffuse/glossy mixes glTF can't carry: rebuilt here by name, one set per console.
+            // Satin plastic under a soft clear coat, coloured by paint(); the consoles in the row are off (LED dark)
+            const dress = (root, on) => {
+                const set = {
+                    // a soft sheen at grazing angles: moulded toy plastic rather than a CG surface
+                    Material: new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.4, sheen: 0.5, sheenRoughness: 0.7, sheenColor: '#ffffff' }),
+                    back: new THREE.MeshPhysicalMaterial({ roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.3, envMapIntensity: 0.8 }),
+                    button: new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.3 }),
+                    button_text: new THREE.MeshStandardMaterial({ roughness: 0.6 }),
+                    screen: new THREE.MeshPhysicalMaterial({ color: '#060709', roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02 }),
+                    lights: new THREE.MeshBasicMaterial({ color: on ? '#46ff2e' : '#1f2a1f', toneMapped: false }),
+                };
+                root.traverse(o => { if (o.isMesh && set[o.material.name]) o.material = set[o.material.name]; });
+                return set;
+            };
+            const paint = (set, { body, button, text }) => {
+                set.Material.color.set(body);
+                set.back.color.set(body);
+                set.button.color.set(button);
+                set.button_text.color.set(text);
+            };
+            const model = gltf.scene;
+            // the export's normals give each corner the plain average of its faces, so a big face and a thin bevel weigh
+            // the same and the light shows the face's triangle diagonal. Recomputed weighted by area: big faces stay even
+            model.traverse(o => {
+                if (!o.isMesh) return;
+                o.geometry.deleteAttribute('normal');
+                o.geometry = mergeVertices(o.geometry);
+                o.geometry.computeVertexNormals();
+            });
+            // copies made before the screens are attached: the row of consoles, and the depth-only one for the top layer
+            const twinModels = live.current.shells.map(() => model.clone(true));
+            const ghost = model.clone(true);
+            const materials = dress(model, true);
+            const node = name => model.getObjectByName(name);
+            const lid = node('lid'), hinge = node('hinge'), power = node('power'), dpad = node('dpad');
+            const pressable = PRESSABLE.map(node);
+            [...pressable, power].forEach(o => { o.userData.rest = o.position.clone(); o.userData.press = 0; });
+
+            // modelled lying on a table: stand it up so the bottom screen faces the camera
+            model.rotation.x = Math.PI / 2;
+            const device = new THREE.Group().add(model);
+            scene.add(device);
+
+            // it floats: a knock at a point (world) pushes it back there, and it springs back (`kick`, settled in the tick)
+            const kick = { p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3() };
+            const local = new THREE.Vector3();
+            const bump = (point, k = 1) => {
+                if (!motion) return;
+                device.worldToLocal(local.copy(point));
+                kick.w.x -= local.y * 0.5 * k;
+                kick.w.y += local.x * 0.3 * k;
+                kick.v.z -= 0.6 * k;
+            };
+            // a press: the button sinks, the d-pad tips towards the arm, the power switch slides and springs back. A touch on
+            // the screens knocks it where it was touched (`tapped`): the button the page then presses for it only sinks
+            let tapped = -Infinity;
+            const press = (o, dir) => {
+                o.userData.press = 1;
+                o.userData.dir = dir;
+                if (performance.now() - tapped > 400) bump(o.getWorldPosition(local));
+            };
+            // browsing (the console shut), the d-pad moves the carousel (the page picks the one in the middle on A)
+            const onPress = e => {
+                const { name, dir } = e.detail;
+                if (live.current.browsing) {
+                    if (name === 'dpad') browseGoal = clamp(Math.round(browseGoal) + (dir === 'left' || dir === 'up' ? -1 : 1), twins.length - 1);
+                    return;
+                }
+                const o = node(name);
+                if (o) press(o, dir);
+            };
+            window.addEventListener('ds-press', onPress);
+
+            // screens: the bottom faces +y in its node, the top faces -y (its lid is modelled shut), both with up away from the hinge
+            const screens = [['screen_bottom', bottomEl, -1], ['screen_top', topEl, 1]].map(([name, element, side]) => {
+                const mesh = node(name);
+                mesh.geometry.computeBoundingBox();
+                const centre = mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
+                const anchor = new THREE.Group();
+                anchor.position.copy(centre);
+                anchor.position.y -= side * 0.003;
+                anchor.rotation.x = side * Math.PI / 2;
+                mesh.add(anchor);
+                const obj = new CSS3DObject(element);
+                anchor.add(obj);
+                return { anchor, obj, element };
+            });
+            const [bottomScreen, topScreen] = screens;
+
+            // top screen: the head at 256x192, nearest-filtered, under the bubble
+            const rt = new THREE.WebGLRenderTarget(256, 192, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+            const topGlass = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: rt.texture, color: 0x000000, toneMapped: false }));
+            topGlass.position.z = -0.001;
+            topScreen.anchor.add(topGlass);
+            const topScene = new THREE.Scene();
+            topScene.background = canvasTexture(THREE, 256, 192, (g, w, h) => {
+                // the same striped grid as the bottom screen (.ds-grid)
+                g.fillStyle = '#fdfdfd';
+                g.fillRect(0, 0, w, h);
+                g.fillStyle = '#f1f2f4';
+                for (let y = 1; y < h; y += 2) g.fillRect(0, y, w, 1);
+                g.fillStyle = '#e3e5e8';
+                for (let x = 0; x < w; x += 16) g.fillRect(x, 0, 1, h);
+                for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 1);
+            });
+            topScene.background.magFilter = THREE.NearestFilter;
+            topScene.add(new THREE.AmbientLight(0xffffff, 1.35));
+            const topSun = new THREE.DirectionalLight(0xffffff, 2.3);
+            topSun.position.set(-1.2, 1.4, 2);
+            topScene.add(topSun);
+            const topCam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 50);
+            topCam.position.z = 10;
+            const { head, setJaw } = buildHead(THREE, data, headTexture);
+            const pivot = new THREE.Group().add(head);
+            pivot.scale.setScalar(1.2);
+            topScene.add(pivot);
+            const headShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+                new THREE.MeshBasicMaterial({ map: canvasTexture(THREE, 64, 64, blob), transparent: true, depthWrite: false }));
+            headShadow.position.set(0, -0.78, -1);
+            headShadow.scale.set(2.6, 0.4, 1);
+            topScene.add(headShadow);
+
+            const haloTexture = canvasTexture(THREE, 128, 128, halo);
+            const square = new THREE.PlaneGeometry(1, 1);
+            const makeShadow = into => into.add(new THREE.Mesh(square,
+                new THREE.MeshBasicMaterial({ map: haloTexture, transparent: true, depthWrite: false, toneMapped: false }))).children.at(-1);
+            const shadow = makeShadow(scene);
+
+            // the row of consoles, one per colour: the front one is `device`, with the screens; the others are off
+            const twins = twinModels.map((twin, i) => {
+                paint(dress(twin, false), live.current.shells[i]);
+                twin.rotation.x = Math.PI / 2;
+                const group = new THREE.Group().add(twin);
+                scene.add(group);
+                return { group, twin, shadow: makeShadow(scene) };
+            });
+
+            // ambient occlusion: the creases (buttons in their holes, the hinge, the seam round the lid) darken the way they
+            // do under real light. GTAOPass only works it out from the scene's depth and normals (its own output is off);
+            // `aoQuad` multiplies it over the frame. The flat shadows on the room are left out of it
+            const ao = new GTAOPass(scene, camera, 1, 1);
+            ao.output = GTAOPass.OUTPUT.Off;
+            ao.updateGtaoMaterial({ radius: 0.35, distanceFallOff: 1, thickness: 1, scale: 1, samples: 24 });
+            ao.updatePdMaterial({ radius: 12, samples: 24 });
+            const aoQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+                vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+                fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = vec4(mix(vec3(1.0), texture2D(map, vUv).rgb, 0.8), 1.0); }',
+                uniforms: { map: { value: ao.pdRenderTarget.texture } },
+                blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+                blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthTest: false, depthWrite: false,
+            }));
+            aoQuad.frustumCulled = false;
+            const aoScene = new THREE.Scene().add(aoQuad);
+            const flats = [shadow, ...twins.map(t => t.shadow)];
+            // it's only worked out inside the consoles' box on screen (`aoRect`): outside there's only the room, which it
+            // leaves white. Its targets are cleared whole first (with GTAOPass's colours), so the box's edges see the room there
+            const aoTargets = [[ao.normalRenderTarget, 0x7777ff], [ao.gtaoRenderTarget, 0xffffff], [ao.pdRenderTarget, 0xffffff]];
+            const aoBox = new THREE.Box3(), aoRect = new THREE.Vector4(), corner = new THREE.Vector3(), clearColor = new THREE.Color(), area = [0, 0, 0, 0];
+            // a box's extent on the view (w x h pixels from the bottom left) into r: [x0, y0, x1, y1], or x0 > x1 when empty
+            const onView = (b, r, w, h) => {
+                r[0] = r[1] = Infinity; r[2] = r[3] = -Infinity;
+                for (let i = 0; i < 8 && !b.isEmpty(); i++) {
+                    corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(camera);
+                    const x = ((corner.x + 1) / 2) * w, y = ((corner.y + 1) / 2) * h;
+                    r[0] = Math.min(r[0], x); r[1] = Math.min(r[1], y); r[2] = Math.max(r[2], x); r[3] = Math.max(r[3], y);
+                }
+                return r;
+            };
+
+            // where the model's centre is, shut and open, so it can stay in the middle of the view either way
+            const box = new THREE.Box3();
+            lid.rotation.x = OPEN;
+            box.setFromObject(model);
+            const openCentre = box.getCenter(new THREE.Vector3()), openHeight = box.max.y - box.min.y, width = box.max.x - box.min.x;
+            lid.rotation.x = 0;
+            box.setFromObject(model);
+            const shutCentre = box.getCenter(new THREE.Vector3()), shutHeight = box.max.y - box.min.y;
+
+            // the top layer: the device as depth only, and the cards
+            const penScene = new THREE.Scene();
+            const penPmrem = new THREE.PMREMGenerator(pen);
+            penScene.environment = penPmrem.fromEquirectangular(studio(THREE)).texture;
+            penPmrem.dispose();
+            penScene.add(sun.clone(), lamp.clone(), rim.clone(), sky.clone());
+            // the cards are drawn on the room's canvas, after the occlusion, and move up to this layer only while over a lit
+            // screen (the DOM, which only the top canvas can cover); so the top canvas is mostly left alone
+            const cardScene = new THREE.Scene();
+            cardScene.environment = env;
+            cardScene.add(sun.clone(), lamp.clone(), rim.clone(), sky.clone());
+            const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+            ghost.traverse(o => { if (o.isMesh) { o.material = depthOnly; o.renderOrder = -1; } });
+            ghost.rotation.x = Math.PI / 2;
+            const ghostDevice = new THREE.Group().add(ghost), ghostLid = ghost.getObjectByName('lid');
+            penScene.add(ghostDevice);
+
+            // the cards: dark plastic, bevelled, with a clipped corner; on the front a ridged grip along the top and the
+            // sticker drawn by cardFace; on the back, the contacts along the bottom edge (they go in first)
+            const bevel = 0.016, card3d = (shape, depth, b = bevel) => {
+                const g = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * b, bevelThickness: b, bevelSize: b * 0.8, bevelSegments: 3, curveSegments: 6 });
+                return g.translate(0, 0, -(depth - 2 * b) / 2);
+            };
+            // the shell (body, grip, ridges) is one geometry, and so are the pins: a few draw calls a card, not sixteen
+            const shellGeometry = mergeGeometries([
+                card3d(cardShape(THREE), CARD_D),
+                card3d(lipShape(THREE), 0.03, 0.008).translate(0, 0, CARD_D / 2),
+                ...[0, 1, 2, 3].map(r => new THREE.BoxGeometry(CARD_W * 0.5, 0.014, 0.012).toNonIndexed().translate(-0.04, CARD_H / 2 - 0.08 - r * 0.042, CARD_D / 2 + 0.016)),
+            ]);
+            const labelGeometry = new THREE.ShapeGeometry(roundedRect(THREE, LABEL_W, LABEL_H, 0.03), 6);
+            const uv = labelGeometry.attributes.uv;  // the shape's own coordinates: mapped onto the sticker
+            for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / LABEL_W + 0.5, uv.getY(i) / LABEL_H + 0.5);
+            const pinsGeometry = mergeGeometries([...Array(9)].map((_, p) => new THREE.PlaneGeometry(0.055, 0.12).translate((p - 4) * 0.084, 0, 0.001)));
+            const windowGeometry = new THREE.PlaneGeometry(CARD_W * 0.78, 0.16);
+            // the shell's plastic has a fine grain, like a real card's: a noise tile as bump and roughness
+            const grain = canvasTexture(THREE, 128, 128, (g, w, h) => {
+                const pixels = g.createImageData(w, h);
+                for (let i = 0; i < pixels.data.length; i += 4) {
+                    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = 96 + Math.random() * 64;
+                    pixels.data[i + 3] = 255;
+                }
+                g.putImageData(pixels, 0, 0);
+            });
+            grain.colorSpace = THREE.NoColorSpace;
+            grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+            grain.repeat.set(14, 14);
+            const plastic = new THREE.MeshPhysicalMaterial({ color: '#34373d', roughness: 0.65, roughnessMap: grain, bumpMap: grain, bumpScale: 0.15, clearcoat: 0.2, clearcoatRoughness: 0.55 });
+            const gold = new THREE.MeshStandardMaterial({ color: '#d9b25a', metalness: 1, roughness: 0.3 });
+            const recess = new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.8 });
+            const cards = live.current.cardInfo.map((info, i) => {
+                const map = cardFace(THREE, info, fonts, logos[i]);
+                map.anisotropy = pen.capabilities.getMaxAnisotropy();
+                const group = new THREE.Group().add(new THREE.Mesh(shellGeometry, plastic));
+                const label = new THREE.Mesh(labelGeometry, new THREE.MeshPhysicalMaterial({ map, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.3 }));
+                label.position.set(0, LABEL_Y, CARD_D / 2 + 0.002);
+                const contacts = new THREE.Mesh(windowGeometry, recess);
+                contacts.position.set(0, -CARD_H / 2 + 0.11, -CARD_D / 2 - 0.002);
+                contacts.rotation.y = Math.PI;
+                contacts.add(new THREE.Mesh(pinsGeometry, gold));
+                group.add(label, contacts);
+                cardScene.add(group);
+                return {
+                    i, group, shadow: makeShadow(cardScene), state: 'home', u: 0, face: 1, lift: 0, roll: 0,
+                    pos: new THREE.Vector3(0, -20, CARD_Z), vel: new THREE.Vector3(), home: new THREE.Vector3(), offset: new THREE.Vector3(),
+                };
+            });
+
+            // the two screens' DOM, adopted into the 3D layer and handed back on cleanup
+            const homes = [topEl.parentNode, bottomEl.parentNode];
+            bottomEl.style.userSelect = 'text';
+            for (const element of [topEl, bottomEl]) {
+                Object.assign(element.style, { opacity: '0', transition: 'opacity 100ms var(--ease)' });
+                element.inert = true;
+            }
+
+            // where the cards rest: in two columns beside the open console, or (no room, phones) a hand of cards peeking
+            // up from the bottom edge. Sized to the view at their depth; away (other views), below it
+            let cardScale = 1, edgeW = 10, edgeH = 10, placed = false;
+            const layout = () => {
+                edgeH = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
+                edgeW = edgeH * camera.aspect;
+                const n = cards.length, rows = Math.ceil(n / 2), room = edgeW - width / 2 - 0.15;
+                cardScale = Math.min(1, room / (CARD_W * 1.35), (edgeH * 2) / (rows * CARD_H * 1.35));
+                if (cardScale >= 0.65) {
+                    cards.forEach((c, i) => {
+                        const col = i % 2 ? 1 : -1, row = Math.floor(i / 2);
+                        c.home.set(col * (width / 2 + 0.15 + room / 2), ((rows - 1) / 2 - row) * CARD_H * cardScale * 1.35, CARD_Z);
+                        c.roll = ((i % 3) - 1) * 0.07;
+                    });
+                } else {
+                    cardScale = Math.min(0.85, (edgeW * 2) / (n * CARD_W * 0.85));
+                    cards.forEach((c, i) => {
+                        const t = n > 1 ? i / (n - 1) - 0.5 : 0;
+                        c.home.set(t * Math.min(edgeW * 1.4, n * CARD_W * cardScale * 0.8), -edgeH + CARD_H * cardScale * 0.12 - Math.abs(t) * 0.2, CARD_Z + i * 0.02);
+                        c.roll = -t * 0.35;
+                    });
+                }
+                if (!placed) cards.forEach(c => c.pos.set(c.home.x, c.home.y - edgeH * 2.4, CARD_Z));
+                placed = true;
+            };
+
+            let viewW = 1, viewH = 1;
+            const resize = () => {
+                const w = (viewW = el.clientWidth), h = (viewH = el.clientHeight);
+                // px per model unit: the open device fits the height, the screen always fits the width (phones crop the sides)
+                const k = Math.min((h * 0.92) / openHeight, (w * 0.96) / SW);
+                camera.aspect = w / h;
+                camera.position.set(0, 0, h / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
+                camera.updateProjectionMatrix();
+                for (const r of [gl, css, pen]) r.setSize(w, h);
+                ao.setSize(w, h);   // at 1x: occlusion is soft anyway
+                // the backdrop's pixels: about 240 rows to the view, whatever its size
+                const rows = 240, cols = Math.round((rows * w) / h);
+                bgTarget.setSize(cols, rows);
+                bgUniforms.uSize.value.set(cols, rows);
+                bgUniforms.uPixel.value = 1;
+                // each screen element takes its on-screen pixel size so text rasterises 1:1, and zooms its 320x240 layout to fit
+                const L = Math.round(k * SW);
+                for (const { obj, element } of screens) {
+                    Object.assign(element.style, { width: `${L}px`, height: `${L * 0.75}px` });
+                    Object.assign(element.firstElementChild.style, { width: `${UI}px`, height: `${UI * 0.75}px`, zoom: L / UI });
+                    obj.scale.setScalar(SW / L);
+                }
+                layout();
+            };
+            const observer = new ResizeObserver(resize);
+            observer.observe(el);
+            resize();
+
+            // the pointer, for picking what's under it
+            const raycaster = new THREE.Raycaster();
+            const ndc = new THREE.Vector2();
+            const pointer = { inside: false };
+
+            // cards in hand: `grab` is the one being dragged; `near` how close it is to the console (1: over it)
+            const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -DRAG_Z);
+            const at = new THREE.Vector3(), goal = new THREE.Vector3(), tmp = new THREE.Vector3();
+            let grab = null, hovered = null, near = 0, swallow = false, cursor = '';
+            let wanted = live.current.card, lastCard = wanted, slotted = -1;
+            // browsing: a drag in progress (`swipe`), the last wheel event
+            let swipe = null, lastWheel = -1e9;
+            const slotPx = () => (spacing * width * zoom * el.clientHeight) / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.z);
+            // past either end the row follows the hand at a third, then springs back
+            const stretch = x => { const last = twins.length - 1; return x < 0 ? x / 3 : x > last ? last + (x - last) / 3 : x; };
+            const cardUnder = () => {
+                const hit = raycaster.intersectObjects(cards.filter(c => c.state === 'home').map(c => c.group), true)[0];
+                let o = hit?.object;
+                while (o && !cards.some(c => c.group === o)) o = o.parent;
+                return o && { card: cards.find(c => c.group === o), point: hit.point };
+            };
+
+            const setNdc = e => ndc.set((e.clientX / el.clientWidth) * 2 - 1, -(e.clientY / el.clientHeight) * 2 + 1);
+            const onMove = e => {
+                if (swipe) {
+                    const t = performance.now(), step = (swipe.lastX - e.clientX) / slotPx();
+                    vel = lerp(vel, step / Math.max(0.008, (t - swipe.lastT) / 1000), 0.5);
+                    swipe.raw += step;
+                    offset = stretch(swipe.raw);
+                    swipe.moved = Math.max(swipe.moved, Math.abs(e.clientX - swipe.x));
+                    swipe.lastX = e.clientX;
+                    swipe.lastT = t;
+                }
+                if (grab || e.pointerType !== 'touch') setNdc(e);
+                if (e.pointerType !== 'touch') pointer.inside = true;
+            };
+            // which console is under the pointer: the index of its colour
+            const consoleUnder = () => {
+                const hit = raycaster.intersectObjects([device, ...twins.filter(t => t.group.visible).map(t => t.group)], true)[0];
+                if (!hit) return -1;
+                const twin = twins.findIndex(t => t.twin.getObjectById(hit.object.id));
+                return twin >= 0 ? twin : current;
+            };
+            const onLeave = () => { pointer.inside = false; };
+            const toggles = [hinge, power];
+            // capture phase: a card on top of the screens takes the press before the DOM under it
+            const onDown = e => {
+                swallow = false;
+                setNdc(e);
+                raycaster.setFromCamera(ndc, camera);
+                // browsing, the whole view is the carousel's handle
+                if (live.current.browsing) {
+                    if (e.target !== gl.domElement) return;
+                    swipe = { x: e.clientX, lastX: e.clientX, lastT: performance.now(), raw: offset, moved: 0, at: consoleUnder() };
+                    vel = 0;
+                    return;
+                }
+                const under = cardUnder();
+                if (under) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    swallow = true;   // and the click that follows
+                    grab = under.card;
+                    grab.state = 'drag';
+                    // keep the point you took it by under the pointer
+                    grab.offset.subVectors(under.point, grab.pos).setZ(0);
+                    return;
+                }
+                if (topEl.contains(e.target) || bottomEl.contains(e.target)) {
+                    const glass = raycaster.intersectObject(model, true)[0];
+                    if (glass) { bump(glass.point, 0.6); tapped = performance.now(); }
+                    return;
+                }
+                if (e.target !== gl.domElement) return;
+                const hit = raycaster.intersectObjects([...pressable, ...toggles], true)[0];
+                if (!hit) {
+                    const body = raycaster.intersectObject(model, true)[0];
+                    if (body) bump(body.point, 0.6);
+                }
+                if (!live.current.open) return live.current.onToggle?.(); // shut: a click anywhere opens it
+                if (!hit) return;
+                let o = hit.object;
+                while (!toggles.includes(o) && !pressable.includes(o)) o = o.parent;
+                if (o === power) press(power);
+                if (toggles.includes(o)) return live.current.onToggle?.();
+                // the d-pad's arm is the side of its centre that was hit (up is towards the hinge, -z)
+                const hitAt = o.worldToLocal(hit.point.clone());
+                const dir = Math.abs(hitAt.x) > Math.abs(hitAt.z) ? (hitAt.x < 0 ? 'left' : 'right') : (hitAt.z < 0 ? 'up' : 'down');
+                press(o, dir);
+                live.current.onButton?.(o.name, dir);
+            };
+            const onUp = () => {
+                if (swipe) {
+                    const done = swipe;
+                    swipe = null;
+                    // a tap picks the console under it; a drag lets go with its speed and settles on the nearest
+                    if (done.moved < 8 && done.at >= 0) live.current.onPickShell?.(done.at);
+                    else browseGoal = clamp(Math.round(offset + vel * 0.25), twins.length - 1);
+                    return;
+                }
+                if (!grab) return;
+                const c = grab;
+                grab = null;
+                // let go over the console: it asks for the card. Anywhere else it floats back to its place
+                if (near > 0.5) {
+                    c.state = 'held';
+                    wanted = c.i;
+                    live.current.onInsert?.(c.i);
+                } else c.state = 'home';
+            };
+            // browsing, the wheel (or a two-finger swipe) moves the row: a mouse's notch is one console
+            const onWheel = e => {
+                if (!live.current.browsing) return;
+                e.preventDefault();
+                const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                if (e.deltaMode === 1 || Math.abs(d) >= 60) {
+                    browseGoal = clamp(Math.round(browseGoal) + Math.sign(d), twins.length - 1);
+                    lastWheel = -1e9;
+                    return;
+                }
+                offset = stretch(offset + d / slotPx());
+                vel = 0;
+                lastWheel = performance.now();
+                browseGoal = clamp(Math.round(offset), twins.length - 1);
+            };
+            const onClick = e => {
+                if (!swallow) return;
+                swallow = false;
+                e.preventDefault();
+                e.stopPropagation();
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerdown', onDown, true);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onUp);
+            window.addEventListener('click', onClick, true);
+            window.addEventListener('wheel', onWheel, { passive: false });
+            document.documentElement.addEventListener('mouseleave', onLeave);
+
+            const up = new THREE.Vector3(0, 1, 0);
+            const slotAt = new THREE.Vector3(), outward = new THREE.Vector3(), entry = new THREE.Vector3(), inside = new THREE.Vector3();
+            const front = new THREE.Vector3(), rise = new THREE.Vector3(), aside = new THREE.Vector3();
+            const facing = new THREE.Matrix4(), qFace = new THREE.Quaternion(), qSwing = new THREE.Quaternion(), qFlip = new THREE.Quaternion(), euler = new THREE.Euler();
+            let spin = motion ? 0 : 1, s = 0, last = performance.now(), shown = false, drop = 3, fall = 0, jaw = -1, tiltX = 0, tiltY = 0;
+            let inked = true;   // the top layer has something on it (a card over a screen); without, it's cleared once and left
+            let hidAt = -Infinity;
+            const panes = [node('screen_bottom'), node('screen_top')], lit = [[0, 0, 0, 0], [0, 0, 0, 0]];
+            // the row: `offset` springs to the chosen console; the front one keeps its colour until it has left the view
+            let offset = live.current.shellIndex, vel = 0, current = -1, spacing = FAR, spacingVel = 0;
+            // browsing: the row's size (1 full, SMALL in the carousel), where it settles, the one reported in the middle
+            let zoom = 1, zoomVel = 0, browseGoal = offset, wasBrowsing = false, reported = -1, crowd = 0, crowdVel = 0;
+            // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
+            // towards `side`, `attend` leans it towards a card held near
+            let phase = null, swapSide = 1, bow = 0, bowVel = 0, attend = 0, attendVel = 0, attendSide = 1, ready = 0;
+            const wear = i => {
+                current = i;
+                paint(materials, live.current.shells[i]);
+            };
+            // a damped spring (stiffness k, damping c): c below 2*sqrt(k) overshoots a little before it settles
+            const spring = (x, v, goal, k, c) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
+            const springTo = (x, v, target, k, c) => {
+                v.multiplyScalar(Math.max(0, 1 - c * dt)).addScaledVector(tmp.subVectors(target, x), k * dt);
+                x.addScaledVector(v, dt);
+            };
+            let dt = 0;
+
+            // adaptive quality: while frames come too slowly (two 1.5 s windows under 50/s) it steps down, sharpness first,
+            // then the occlusion; with room to spare (three over 57/s) it steps back up. A step down that doesn't help (the
+            // rate is capped, or the time goes elsewhere) is undone and not tried again; one needed soon after a step up
+            // makes that level the ceiling
+            const sharp = Math.min(2, Math.max(1.5, window.devicePixelRatio));
+            const levels = [[sharp, true], [Math.min(sharp, 1.5), true], [Math.min(sharp, 1.5), false], [Math.min(sharp, 1.25), false], [1, false]]
+                .filter(([r, o], i, all) => i === 0 || r !== all[i - 1][0] || o !== all[i - 1][1]);
+            let level = 0, top = 0, bottom = levels.length - 1, raised = -Infinity, probe = 0, slow = 0, fast = 0, frames = 0, since = 0, aoOn = true;
+            const setLevel = (n, now) => {
+                if (n < level) raised = now;
+                level = n;
+                aoOn = levels[n][1];
+                for (const r of [gl, pen]) r.setPixelRatio(levels[n][0]);
+                resize();
+            };
+            const govern = (now, gap) => {
+                if (gap > 250 || spin < 1) { frames = 0; since = now; return; }
+                frames++;
+                if (now - since < 1500) return;
+                const fps = (frames * 1000) / (now - since);
+                frames = 0;
+                since = now;
+                if (probe) {
+                    if (fps < probe + 4) { bottom = level - 1; setLevel(level - 1, now); }
+                    probe = slow = fast = 0;
+                } else if (fps < 50) {
+                    fast = 0;
+                    if (++slow >= 2 && level < bottom) {
+                        if (now - raised < 5000) top = level + 1;
+                        probe = fps;
+                        slow = 0;
+                        setLevel(level + 1, now);
+                    }
+                } else if (fps > 57) {
+                    slow = 0;
+                    if (++fast >= 3 && level > top) { fast = 0; setLevel(level - 1, now); }
+                } else slow = fast = 0;
+            };
+
+            const tick = now => {
+                raf = requestAnimationFrame(tick);
+                const { open, talking, working } = live.current;
+                const gap = now - last;
+                dt = Math.min(0.05, gap / 1000);
+                last = now;
+                govern(now, gap);
+
+                // entrance: rises from below spinning one and a half turns, shut, and stops with the lid towards you
+                spin = Math.min(1, spin + dt / SPIN);
+                const target = live.current.shellIndex, browse = live.current.browsing;
+                if (spin < 1) { offset = browseGoal = target; vel = 0; if (current !== target) wear(target); }
+                // browsing starts at the console in front; the row follows the hand, then settles on one
+                if (browse && !wasBrowsing) browseGoal = target;
+                wasBrowsing = browse;
+                if (browse) {
+                    if (!swipe && now - lastWheel > 160) [offset, vel] = motion ? spring(offset, vel, browseGoal, 60, 11) : [browseGoal, 0];
+                    const centred = clamp(Math.round(offset), twins.length - 1);
+                    if (centred !== reported) { reported = centred; live.current.onCentre?.(centred); }
+                } else {
+                    reported = -1;
+                    [offset, vel] = motion ? spring(offset, vel, target, 70, 11) : [target, 0];
+                }
+                // the row shrinks once the lid is shut, and grows back (the picked one in front) before it opens
+                const zoomGoal = browse && s === 0 ? SMALL : 1;
+                [zoom, zoomVel] = motion ? spring(zoom, zoomVel, zoomGoal, 70, 10) : [zoomGoal, 0];
+                const switching = current !== target || browse || zoom < 0.97 || Math.abs(offset - target) > 0.02;
+
+                // another card: the page's `card` changed (a drop here, or a tap on the list)
+                if (live.current.card !== lastCard) wanted = lastCard = live.current.card;
+                if (!phase && wanted !== slotted && spin === 1) {
+                    if (motion) {
+                        phase = 'close';
+                        swapSide = cards[wanted >= 0 ? wanted : slotted].pos.x < 0 ? -1 : 1;
+                    } else {
+                        if (slotted >= 0) cards[slotted].state = 'home';
+                        if (wanted >= 0) cards[wanted].state = 'in';
+                        slotted = wanted;
+                    }
+                }
+                const lidOpen = open && !switching && !phase;
+                const was = s;
+                if (spin === 1) s = motion ? clamp(s + (lidOpen ? dt : -(phase ? 2.4 : 1.3) * dt), END) : lidOpen ? END : 0;
+                // the lid lands with a clack
+                if (was > 0 && s === 0) bump(hinge.getWorldPosition(local), 0.8);
+                if (was < END && s === END) bump(hinge.getWorldPosition(local), 0.3);
+                if (phase === 'close' && s === 0) phase = 'tilt';
+                const tipped = phase === 'tilt' || phase === 'out' || phase === 'fly';
+                if (motion) [bow, bowVel] = spring(bow, bowVel, tipped ? 1 : 0, 80, 9);
+                if (phase === 'tilt' && bow > 0.8) {
+                    if (slotted >= 0) { phase = 'out'; cards[slotted].state = 'out'; cards[slotted].u = 1; }
+                    else phase = 'fly';
+                }
+                if (phase === 'fly' && wanted < 0) phase = 'back';
+                if (phase === 'fly' && !['fly', 'into'].includes(cards[wanted].state)) {
+                    if (grab === cards[wanted]) grab = null;
+                    cards[wanted].state = 'fly';
+                    cards[wanted].high = true;
+                }
+                if (phase === 'back' && bow < 0.03 && Math.abs(bowVel) < 0.15) phase = null;
+
+                // another console picked: shut, they all look alike, so the front one simply takes its colour (and the screens)
+                if (current !== target && s === 0) wear(target);
+                const arrive = easeOut(spin);
+                // then the lid swings open on the hinge with a small overshoot, and the screens power on
+                const unfold = easeOut(s / 0.9), boot = clamp((s - 0.7) / 0.35);
+                lid.rotation.x = lerp(0, OPEN, easeBack(s / 0.9));
+                model.position.lerpVectors(shutCentre, openCentre, unfold).negate();
+                // and turns a little towards the pointer, so the highlights slide over the plastic
+                const look = motion && pointer.inside;
+                tiltX += ((look ? -ndc.y * 0.05 : 0) - tiltX) * 0.04;
+                tiltY += ((look ? ndc.x * 0.09 : 0) - tiltY) * 0.04;
+                const pitch0 = lerp(0.6, 0, arrive) + tiltX, yaw0 = lerp(-3 * Math.PI, 0, arrive) + tiltY, roll0 = lerp(0.25, 0, arrive);
+                const scale = lerp(0.3, 1, arrive);
+
+                // the knocks settle, bouncing a little
+                if (motion) {
+                    for (const [x, v] of [[kick.p, kick.v], [kick.r, kick.w]]) {
+                        v.multiplyScalar(Math.max(0, 1 - 7 * dt)).addScaledVector(x, -150 * dt);
+                        x.addScaledVector(v, dt);
+                    }
+                    [attend, attendVel] = spring(attend, attendVel, near, 60, 9);
+                }
+
+                // the others come in from the sides, growing, while browsing; then shrink away as they part
+                const spacingGoal = browse ? BROWSE : FAR;
+                [spacing, spacingVel] = motion ? spring(spacing, spacingVel, spacingGoal, 40, 9) : [spacingGoal, 0];
+                [crowd, crowdVel] = motion ? spring(crowd, crowdVel, browse ? 1 : 0, browse ? 60 : 90, 13) : [browse ? 1 : 0, 0];
+                const small = clamp((1 - zoom) / (1 - SMALL));     // how far into the carousel
+                // each console at its place in the row: further ones set back and turned towards the middle, all leaning
+                // into the slide; all floating, each in its own time (the open one less, so its screens stay readable)
+                const place = (group, halo, slot, u, pose) => {
+                    const rel = slot - offset, r = clamp(Math.abs(rel)) * Math.sign(rel), focus = 1 - clamp(Math.abs(rel));
+                    const size = scale * zoom * (1 + 0.2 * focus * small);   // in the carousel, the middle one a little bigger
+                    const float = motion ? arrive : 0, calm = 1 - 0.6 * u;
+                    const bob = Math.sin(now / 1300 + slot * 1.7) * 0.05 * float;
+                    const sway = Math.sin(now / 2100 + slot) * 0.02 * float * calm, nod = Math.sin(now / 1700 + slot * 0.7) * 0.015 * float * calm;
+                    group.rotation.set(pitch0 - 0.1 * u + nod + (pose?.rx ?? 0), yaw0 - r * lerp(0.55, 0.4, small) + (pose?.ry ?? 0),
+                        roll0 - within(vel * 0.025, 0.2) + sway + (pose?.rz ?? 0));
+                    group.position.set(rel * spacing * width * zoom + (pose?.x ?? 0), bob * zoom - (1 - arrive) * 3 + (pose?.y ?? 0),
+                        -Math.abs(r) * lerp(1.6, 0.9, small) + focus * small * 0.5 + (pose?.z ?? 0));
+                    group.scale.setScalar(size);
+                    // the shadow halo follows it and its height (shut or open), a little below it
+                    halo.position.set(group.position.x + 0.04, group.position.y - 0.12, group.position.z - 0.7);
+                    halo.scale.set(width / 0.6 * 1.02, lerp(shutHeight, openHeight, u) / 0.6 * 1.02, 1).multiplyScalar(size);
+                    halo.material.opacity = arrive * 0.32;
+                };
+                // the front one: knocked about, leaning towards a card held near, tipping its back edge to the card on a swap
+                place(device, shadow, current, unfold, {
+                    x: kick.p.x, y: kick.p.y - bow * 0.35, z: kick.p.z + attend * 0.12,
+                    rx: kick.r.x + bow * 0.42 + attend * 0.05,
+                    ry: kick.r.y + bow * swapSide * 0.32 + attend * attendSide * 0.2,
+                    rz: kick.r.z - bow * swapSide * 0.18 - attend * attendSide * 0.1,
+                });
+                twins.forEach((t, i) => {
+                    t.group.visible = t.shadow.visible = i !== current && crowd > 0.01;
+                    t.twin.position.copy(shutCentre).negate();
+                    place(t.group, t.shadow, i, 0);
+                    t.group.scale.multiplyScalar(clamp(crowd, 1.2));
+                    t.shadow.scale.multiplyScalar(clamp(crowd, 1.2));
+                });
+                // each one's name under it, while browsing
+                const tags = labels.current?.children ?? [];
+                for (let i = 0; i < tags.length; i++) {
+                    const g = i === current ? device : twins[i]?.group;
+                    const show = g && browse && small > 0.5 ? clamp((small - 0.5) * 2) * clamp(crowd) : 0;
+                    tags[i].style.opacity = show.toFixed(3);
+                    if (!show) continue;
+                    tmp.copy(g.position).setY(g.position.y - (shutHeight / 2) * g.scale.x - 0.12).project(camera);
+                    const focus = 1 - clamp(Math.abs(i - offset));
+                    tags[i].style.transform = `translate(${((tmp.x + 1) / 2) * el.clientWidth}px, ${((1 - tmp.y) / 2) * el.clientHeight}px) translate(-50%, 0) scale(${1 + 0.15 * focus})`;
+                    tags[i].classList.toggle('is-centred', focus > 0.5);
+                }
+                topGlass.material.color.setScalar(boot);
+                const on = lidOpen && s > ON;
+                if (on !== shown) {
+                    shown = on;
+                    if (!on) hidAt = now;
+                    // off at once, on more slowly: WebGL can't hide the DOM, so it must be gone before the lid swings
+                    for (const element of [topEl, bottomEl]) {
+                        element.style.transition = `opacity ${on ? 300 : 100}ms var(--ease)`;
+                        element.style.opacity = on ? '1' : '0';
+                        element.inert = !on;
+                    }
+                }
+                for (const o of [...pressable, power]) {
+                    const p = (o.userData.press *= 0.8), { rest, dir } = o.userData;
+                    if (o === power) o.position.z = rest.z + p * 0.09;
+                    else if (o === dpad) {
+                        o.position.y = rest.y - p * 0.01;
+                        o.rotation.set(dir === 'up' ? -0.16 * p : dir === 'down' ? 0.16 * p : 0, 0, dir === 'left' ? 0.16 * p : dir === 'right' ? -0.16 * p : 0);
+                    } else o.position.y = rest.y - p * 0.025;
+                }
+
+                // the depth-only copy follows the device; Slot-1 as it is this frame
+                device.updateMatrixWorld(true);
+                ghostDevice.position.copy(device.position);
+                ghostDevice.quaternion.copy(device.quaternion);
+                ghostDevice.scale.copy(device.scale);
+                ghost.position.copy(model.position);
+                ghostLid.rotation.x = lid.rotation.x;
+                ghostDevice.updateMatrixWorld(true);
+                slotAt.fromArray(SLOT).applyMatrix4(model.matrixWorld);
+                outward.set(0, 0, -1).transformDirection(model.matrixWorld);
+                front.set(0, 1, 0).transformDirection(model.matrixWorld);   // the way the shut lid faces
+                entry.copy(slotAt).addScaledVector(outward, CARD_H / 2 + 0.1);
+                inside.copy(slotAt).addScaledVector(outward, -(CARD_H / 2 + 0.03));
+                // a card on its way in first stops here: over the slot and in front of the console, clear of it
+                rise.copy(entry).addScaledVector(outward, 0.5).addScaledVector(front, 0.9);
+
+                // the cards
+                ready = spin === 1 ? ready + dt : 0;
+                raycaster.setFromCamera(ndc, camera);
+                hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
+                const aimed = grab && raycaster.ray.intersectPlane(dragPlane, at);
+                const deviceHalf = (lerp(shutHeight, openHeight, unfold) / 2) * zoom;
+                near = 0;
+                if (grab) {
+                    const dx = Math.max(0, Math.abs(grab.pos.x - device.position.x) - width / 2);
+                    const dy = Math.max(0, Math.abs(grab.pos.y - device.position.y) - deviceHalf);
+                    near = clamp(1 - Math.hypot(dx, dy) / 1.2);
+                    attendSide = grab.pos.x < device.position.x ? -1 : 1;
+                }
+                for (const c of cards) {
+                    if (c.state === 'held' && c.i !== wanted) c.state = 'home';
+                    c.lift += ((c === grab || c === hovered ? 1 : 0) - c.lift) * Math.min(1, dt * 12);
+                    if (c.state === 'drag') {
+                        if (aimed) goal.copy(at).sub(c.offset);
+                        if (motion) springTo(c.pos, c.vel, goal, 260, 24);
+                        else c.pos.copy(goal);
+                    } else if (c.state === 'home') {
+                        // floating at its place in the work view, one after another; anywhere else, below the view
+                        goal.copy(c.home);
+                        if (!working || ready < 0.3 + c.i * 0.12) goal.y -= edgeH * 2.4;
+                        goal.z += c.lift * 0.15;
+                        if (motion) {
+                            goal.y += Math.sin(now / 1000 + c.i * 2.1) * 0.06;
+                            springTo(c.pos, c.vel, goal, working ? 28 : 40, working ? 5 : 7);
+                        } else c.pos.copy(goal);
+                    } else if (c.state === 'held') {
+                        // dropped on the console: it steps aside, or the lid would swing through it as it shuts
+                        aside.set(device.position.x + swapSide * ((width / 2) * device.scale.x + CARD_W * 0.8), c.pos.y, CARD_Z);
+                        if (motion) springTo(c.pos, c.vel, aside, 60, 12);
+                        else c.pos.copy(aside);
+                    } else if (c.state === 'fly') {
+                        // up over the slot in front of the console, still facing you; there it turns over and goes down into it
+                        if (c.high && c.pos.distanceTo(rise) < 0.15) c.high = false;
+                        springTo(c.pos, c.vel, c.high ? rise : entry, 120, 17);
+                        if (!c.high && c.pos.distanceTo(entry) < 0.06 && c.face < 0.05) { c.state = 'into'; c.u = 0; }
+                    } else if (c.state === 'into' || c.state === 'out') {
+                        // contacts first into the slot, faster and faster, and click; out, it springs up and floats home
+                        c.u = clamp(c.u + (c.state === 'into' ? dt / 0.22 : -dt / 0.3));
+                        c.pos.lerpVectors(entry, inside, c.u * c.u);
+                        if (c.state === 'into' && c.u === 1) {
+                            c.state = 'in';
+                            slotted = c.i;
+                            bump(slotAt, 1.5);
+                            phase = 'back';
+                        } else if (c.state === 'out' && c.u === 0) {
+                            c.state = 'home';
+                            c.vel.copy(outward).multiplyScalar(4).addScaledVector(front, 3);   // up and towards you, clear of the lid
+                            slotted = -1;
+                            phase = wanted >= 0 ? 'fly' : 'back';
+                        }
+                    } else c.pos.copy(inside);
+                    // turned to the camera, swinging a little with its motion; at the slot, square with it and turned over on its
+                    // long side, label down and contacts first, the way a card goes into a real one
+                    const aligned = (c.state === 'fly' && !c.high) || ['into', 'out', 'in'].includes(c.state);
+                    c.face = motion ? clamp(c.face + (aligned ? -2 : 2) * dt) : aligned ? 0 : 1;
+                    const turn = c.face * c.face * (3 - 2 * c.face);
+                    facing.lookAt(camera.position, c.pos, up);
+                    qFace.setFromRotationMatrix(facing);
+                    const resting = c.state === 'home', sway = motion && resting ? Math.sin(now / 1300 + c.i) * 0.04 : 0;
+                    euler.set(within(-c.vel.y * 0.04, 0.25), within(c.vel.x * 0.04, 0.25), c.roll * (resting ? 1 : 0.3) + sway - within(c.vel.x * 0.05, 0.3));
+                    qFace.multiply(qSwing.setFromEuler(euler));
+                    c.group.quaternion.slerpQuaternions(device.quaternion, qFace, turn).multiply(qFlip.setFromAxisAngle(up, Math.PI * (1 - turn)));
+                    c.group.position.copy(c.pos);
+                    const size = lerp(1, cardScale, turn);
+                    c.group.scale.setScalar(size * (1 + 0.05 * c.lift));
+                    c.group.visible = c.state !== 'in' && c.pos.y > -edgeH * 1.9;
+                    // its shadow, on what's behind it: the console (roughly its front), or the room
+                    const overDevice = Math.abs(c.pos.x - device.position.x) < (width / 2) * zoom && Math.abs(c.pos.y - device.position.y) < deviceHalf;
+                    const back = overDevice ? device.position.z + 0.45 : ROOM_Z;
+                    const height = Math.max(0, c.pos.z - back);
+                    c.shadow.position.set(c.pos.x + 0.05 * height, c.pos.y - 0.12 * height, back + 0.02);
+                    c.shadow.scale.set(CARD_W / 0.6, CARD_H / 0.6, 1).multiplyScalar(size * (1 + 0.12 * height));
+                    c.shadow.rotation.z = resting ? c.roll : 0;
+                    c.shadow.material.opacity = c.group.visible ? (0.34 * c.face) / (1 + 0.35 * height) : 0;
+                }
+                // each card on the room's canvas, or on the top one while it (or its shadow) is over a screen that shows,
+                // fading out included, with a margin
+                const lighted = shown || now - hidAt < 150;
+                if (lighted) panes.forEach((g, i) => onView(box.copy(g.geometry.boundingBox).applyMatrix4(g.matrixWorld), lit[i], viewW, viewH));
+                let ink = false;
+                for (const c of cards) {
+                    box.makeEmpty();
+                    if (lighted && c.group.visible) box.expandByObject(c.group);
+                    if (lighted && c.shadow.material.opacity > 0) box.expandByObject(c.shadow);
+                    const r = onView(box, area, viewW, viewH);
+                    const over = lit.some(q => r[0] < q[2] + 24 && r[2] > q[0] - 24 && r[1] < q[3] + 24 && r[3] > q[1] - 24);
+                    const layer = over ? penScene : cardScene;
+                    if (c.group.parent !== layer) layer.add(c.group, c.shadow);
+                    ink ||= over;
+                }
+                const wantCursor = swipe || grab ? 'grabbing' : browse || hovered ? 'grab' : '';
+                if (wantCursor !== cursor) el.style.cursor = cursor = wantCursor;
+
+                // the head drops in every time the screen boots, then watches the pointer
+                if (boot === 0) { drop = motion ? 3 : 0; fall = 0; }
+                else if (motion) { fall = (fall - drop * 0.015) * 0.86; drop += fall; }
+                const talk = motion && talking;
+                const watching = fine && pointer.inside;
+                const yaw = (watching ? ndc.x * 0.35 : 0) + (motion ? Math.sin(now / 1700) * 0.08 : 0);
+                const pitch = (watching ? 0.1 + (1 - ndc.y) * 0.12 : 0.08) + (motion ? Math.sin(now / 2300) * 0.04 : 0) + (talk ? Math.sin(now / 140) * 0.03 : 0);
+                head.rotation.y += (yaw - head.rotation.y) * 0.08;
+                head.rotation.x += (pitch - head.rotation.x) * 0.08;
+                head.rotation.z = motion ? Math.sin(now / 2900) * 0.04 : 0;
+                pivot.position.y = 0.55 + (motion ? Math.sin(now / 1100) * 0.05 : 0) + drop;
+                headShadow.material.opacity = Math.max(0, 1 - Math.abs(drop) * 0.6);
+                const mouth = talk ? (0.5 + 0.5 * Math.sin(now / 60)) * 0.07 : 0;
+                if (mouth !== jaw) { jaw = mouth; setJaw(mouth); }
+
+                // the backdrop: morphs to the chosen one, then that one becomes A. A pick made mid-morph waits for it to end
+                if (bgFrom === bgTo && live.current.backdrop !== bgTo) { bgTo = live.current.backdrop; sides(); }
+                if (bgFrom !== bgTo) {
+                    bgMix = motion ? Math.min(1, bgMix + dt / 1.5) : 1;
+                    if (bgMix === 1) { bgFrom = bgTo; sides(); bgMix = 0; }
+                }
+                const bgM = bgMix * bgMix * (3 - 2 * bgMix);
+                bgUniforms.uMix.value = bgM;
+                bgUniforms.uFade.value = motion ? Math.min(1, bgUniforms.uFade.value + dt / 0.6) : 1;
+                if (motion) {
+                    // each layer's wave (speed) and palette cycle advance at the blended rates: a change of rate never jumps
+                    const A = bgUniforms.uLayA.value, B = bgUniforms.uLayB.value, phase = bgUniforms.uPhase.value;
+                    const step = (a, b) => dt * 0.35 * (a + (b - a) * bgM);
+                    phase.x += step(A[1].z, B[1].z);
+                    phase.y += step(A[0].w, B[0].w);
+                    phase.z += step(A[3].z, B[3].z);
+                    phase.w += step(A[2].w, B[2].w);
+                }
+
+                if (boot > 0) {
+                    gl.setRenderTarget(rt);
+                    gl.clear();
+                    gl.render(topScene, topCam);
+                    gl.setRenderTarget(null);
+                }
+                gl.setRenderTarget(bgTarget);
+                gl.clear();
+                gl.render(bgScene, bgCamera);
+                gl.setRenderTarget(null);
+                gl.clear();
+                gl.render(blitScene, bgCamera);
+                gl.render(scene, camera);
+
+                // the box: the consoles in view, projected, with a margin for the denoise's reach (12px) and rounding
+                aoBox.makeEmpty();
+                if (device.visible) aoBox.expandByObject(device);
+                for (const t of twins) if (t.group.visible) aoBox.expandByObject(t.group);
+                const { width: aw, height: ah } = ao.pdRenderTarget;
+                const a = onView(aoBox, area, aw, ah);
+                const x0 = Math.max(0, Math.floor(a[0] - 16)), y0 = Math.max(0, Math.floor(a[1] - 16));
+                const x1 = Math.min(aw, Math.ceil(a[2] + 16)), y1 = Math.min(ah, Math.ceil(a[3] + 16));
+                if (aoOn && x1 > x0 && y1 > y0) {
+                    aoRect.set(x0, y0, x1 - x0, y1 - y0);
+                    gl.getClearColor(clearColor);
+                    const clearAlpha = gl.getClearAlpha();
+                    for (const [target, colour] of aoTargets) {
+                        target.scissorTest = false;
+                        gl.setRenderTarget(target);
+                        gl.setClearColor(colour, 1);
+                        gl.clear();
+                        target.scissor.copy(aoRect);
+                        target.scissorTest = true;
+                    }
+                    gl.setClearColor(clearColor, clearAlpha);
+                    for (const f of flats) { f.userData.seen = f.visible; f.visible = false; }
+                    ao.render(gl, null, null);
+                    for (const f of flats) f.visible = f.userData.seen;
+                    gl.setRenderTarget(null);
+                    gl.setScissor(aoRect);
+                    gl.setScissorTest(true);
+                    gl.render(aoScene, bgCamera);
+                    gl.setScissorTest(false);
+                }
+                gl.render(cardScene, camera);   // over the occlusion, against the device's depth still in the buffer
+                css.render(scene, camera);
+
+                if (ink || inked) pen.clear();
+                if (ink) pen.render(penScene, camera);
+                inked = ink;
+            };
+            raf = requestAnimationFrame(tick);
+            onReady?.(true);
+            // what isn't on screen yet, the cards, gets its shaders and textures ready now (on both canvases, with each one's
+            // lights), so the first one in view doesn't stall a frame. The tick puts them back where they belong
+            cardScene.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) for (const r of [gl, pen]) r.initTexture(o.material[key]); });
+            gl.compileAsync(cardScene, camera).catch(() => {});
+            for (const c of cards) penScene.add(c.group, c.shadow);
+            pen.compileAsync(penScene, camera).catch(() => {});
+
+            cleanup = () => {
+                cancelAnimationFrame(raf);
+                observer.disconnect();
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerdown', onDown, true);
+                window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointercancel', onUp);
+                window.removeEventListener('click', onClick, true);
+                window.removeEventListener('wheel', onWheel);
+                window.removeEventListener('ds-press', onPress);
+                document.documentElement.removeEventListener('mouseleave', onLeave);
+                el.style.cursor = '';
+                screens.forEach(({ obj }) => obj.removeFromParent());
+                [topEl, bottomEl].forEach((element, i) => {
+                    element.removeAttribute('style');
+                    element.removeAttribute('draggable');
+                    element.firstElementChild.removeAttribute('style');
+                    element.inert = false;
+                    homes[i].appendChild(element);
+                });
+                rt.dispose();
+                bgTarget.dispose();
+                ao.dispose();
+                env.dispose();
+                pmrem.dispose();
+                gl.dispose();
+                pen.dispose();
+                el.replaceChildren();
+            };
+        })().catch(() => !disposed && onFail?.(true)); // onReady and onFail should be stable, e.g. state setters
+
+        return () => { disposed = true; cleanup(); };
+    }, [top, bottom, onReady, onFail]);
+
+    // shut, the whole scene is the button that opens it. Over it, the consoles' names (placed by the tick, browsing only)
+    return (
+        <>
+            <div ref={mount} className={`fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
+            <div ref={labels} aria-hidden="true" className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+                {shellNames?.map((name, i) => (
+                    <span key={i} style={{ opacity: 0 }} className="pixel absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-[13px] text-[#3a4048] shadow-md transition-colors duration-200 [&.is-centred]:border-transparent [&.is-centred]:bg-[var(--ds-ink)] [&.is-centred]:text-white">
+                        <span className="h-2.5 w-2.5 rounded-full border border-black/30" style={{ background: shells[i]?.body }} />
+                        {name}
+                    </span>
+                ))}
+            </div>
+        </>
+    );
+}

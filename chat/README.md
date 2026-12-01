@@ -1,0 +1,155 @@
+# Doodle chat
+
+One shared room where visitors post a short line of text and/or a small 1-bit doodle. A Cloudflare Durable Object
+keeps the history (SQLite storage) and the sockets (WebSocket Hibernation API); `components/ChatSection.js` is the
+view for the bottom screen.
+
+| file | what |
+| --- | --- |
+| `src/chat.js` | `ChatRoom` (the Durable Object), `handleChat(request, env)` (the route), a default export for local dev only |
+| `src/protocol.js` | limits, validation, doodle packing; shared with `components/ChatSection.js` |
+| `strings.json` | en/it strings for the view (`chat.*`) |
+| `check.mjs` | self-check of the validation (`npm run check`) |
+| `smoke.mjs` | end-to-end check against `npm run dev` (`npm run smoke`, clears the local room) |
+| `wrangler.jsonc` | **local dev only**: no routes, no custom domains, `workers_dev: false` |
+
+## Run it locally
+
+```sh
+cd chat
+npm install
+printf 'CHAT_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 24)" > .dev.vars   # gitignored (chat/.gitignore)
+npm run dev      # wrangler dev --port 8788  ->  ws://localhost:8788/api/chat
+npm run check    # validation self-check, no server needed
+npm run smoke    # with dev running: two clients, broadcast, limits, bad frames, admin
+```
+
+## Wire format
+
+`GET /api/chat` with `Upgrade: websocket`. Every frame is JSON text, except the keepalive: the client sends `ping`
+and gets `pong`, answered by the runtime without waking the room.
+
+Client to room, the only message:
+
+```js
+{ type: 'post', ref: 'lq3k9x', nick: 'Comet42', text: 'hi', doodle: null | '<2048 base64 chars>' }
+```
+
+Room to client:
+
+```js
+{ type: 'hello', cc, messages: [message, ...] }   // on connect: your country (or null), the history, oldest first
+{ type: 'msg', message, ref? }                 // a new message to everyone; `ref` only to its sender (the ack)
+{ type: 'online', n }                          // open sockets, on every join and leave
+{ type: 'error', code, ref, retry? }           // to the sender: 'rate' (retry: seconds) | 'nick' | 'empty' | 'rude' (word list, src/protocol.js) | 'invalid'
+{ type: 'delete', id } / { type: 'clear' }     // admin actions
+// message = { id, ts (ms), nick, text, doodle, cc }; ids only grow. cc: the sender's country, ISO 3166 alpha-2
+// (Cloudflare's, from the IP, added by handleChat), or null
+```
+
+A doodle is a 128x96 1-bit bitmap: rows top to bottom, 8 pixels per byte, leftmost pixel in the high bit, base64
+without padding (1536 bytes, exactly 2048 characters). A blank one counts as no doodle.
+
+## Limits
+
+All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page only mirrors them.
+
+- Frame: text only, at most 4096 characters, valid JSON, `type: 'post'`. Anything else closes the socket
+  (4000 malformed, 4009 binary/oversized).
+- Text: one line, at most 120 UTF-16 units after cleaning (whitespace runs collapsed; control and format characters
+  removed, e.g. bidi overrides and zero-width spaces, but not the emoji joiner; at most 2 combining marks in a row).
+- Nickname: 2-16 characters of `A-Z a-z 0-9`, Latin-1 accented letters, space, `_ . -` (others dropped; no
+  look-alike scripts).
+- Doodle: exactly the format above. A post needs text or a doodle.
+- Per connection: 6 frames at once, then 1 every 2 s; past that the socket is closed (4008).
+- Per client (all its sockets): a post at least 3 s after the previous one, at most 8 a minute (`error: 'rate'`),
+  at most 8 open sockets (the 9th upgrade gets 429). Room: at most 256 sockets.
+- "Client" is SHA-256 of a random salt + the IP (the /64 for IPv6), cut to 64 bits. The salt is replaced every UTC day,
+  so old hashes can't be traced back. The IP is never stored; the hash lives in memory and in socket tags only.
+  Posts per client are counted in memory: a hibernation (no events at all for ~10 s) forgets them, so one client can
+  get at most about twice the per-minute limit.
+- History: the last 100 messages from the last 7 days, pruned on every connect and post.
+- Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare; not the IP).
+  Nothing else.
+
+## Admin
+
+`CHAT_ADMIN_TOKEN` (at least 16 characters) as a Worker secret; without it the admin route is off. Compared in
+constant time.
+
+```sh
+curl -X DELETE -H "Authorization: Bearer $CHAT_ADMIN_TOKEN" 'https://www.alessiogiacobbe.dev/api/chat?id=42'  # one message
+curl -X DELETE -H "Authorization: Bearer $CHAT_ADMIN_TOKEN" 'https://www.alessiogiacobbe.dev/api/chat'        # everything
+# -> {"deleted": n}; 401 without/with a wrong token, 400 on a bad id. Clients drop the message(s) live.
+```
+
+Message ids are in the socket's frames (devtools, Network, WS, `hello` / `msg`).
+
+## Mounting it in the site's Worker
+
+1. Root `wrangler.jsonc`, where the TODO is:
+
+   ```jsonc
+   "durable_objects": {
+     "bindings": [{ "name": "CHAT_ROOM", "class_name": "ChatRoom" }]
+   },
+   "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }],
+   ```
+
+   `new_sqlite_classes`, not `new_classes`: SQLite storage is what the Free plan allows and what the code uses.
+   If the root config already has migrations, append this one with a tag not used yet. Never rename or remove a tag
+   once deployed.
+
+2. `worker/index.js`:
+
+   ```js
+   import { handleChat } from '../chat/src/chat.js';
+   export { ChatRoom } from '../chat/src/chat.js';   // the runtime looks the class up among the main module's exports
+   ```
+
+   and in `fetch`, after the apex redirect and before the language redirect and `env.ASSETS.fetch`:
+
+   ```js
+   if (url.pathname === '/api/chat') return handleChat(request, env);
+   ```
+
+   `run_worker_first: true` already keeps the assets from answering that path.
+
+3. The secret, by hand: `npx wrangler secret put CHAT_ADMIN_TOKEN` (interactive prompt). For `wrangler dev` at the root
+   put it in a root `.dev.vars`, and add `.dev.vars` to the root `.gitignore` first (it isn't there now).
+
+## Wiring the view into the page
+
+- `pages/index.js`: `import ChatSection from '../components/ChatSection';` and render it instead of the view's
+  ScrollPane (it has its own, for the history, and fills the screen between the title bar and the icons):
+
+  ```jsx
+  {view === 'chat' ? <ChatSection t={t} /> : <ScrollPane key={view}>...</ScrollPane>}
+  ```
+
+  plus a menu panel that calls `go('chat')`.
+- Strings: merge `strings.json`'s `en.chat` / `it.chat` objects into `locales/{en,it}/index.json` as `"chat"`. The page
+  also needs `tabs.chat` (title bar) and a `talk.chat` array (the top screen's dialogue looks up `talk.<view>`).
+- `url` prop: defaults to `ws(s)://<this host>/api/chat`. Under `vite` (dev) that host has no Worker: either pass
+  `url={import.meta.env.DEV ? 'ws://localhost:8788/api/chat' : undefined}` or proxy it in `vite.config.js`:
+  `server: { proxy: { '/api/chat': { target: 'ws://localhost:8788', ws: true } } }`.
+- Keys: the page's keydown handler still sees typing in the chat's inputs (arrows press the d-pad, Esc goes back to
+  the menu and drops the draft). Consider returning early when `e.target.closest('input, textarea')`.
+- No `.ds-slot` in the view, on purpose: with one, the page's arrow keys would move the cursor instead of the caret.
+
+## Open questions
+
+- **Moderation.** Nothing is filtered beyond the format: anyone can write or draw anything, and the only tools are the
+  admin delete/clear. Links aren't clickable (plain text), which takes most of the value out of link spam. Options,
+  cheapest first: a word list in `parsePost`; a client-hash ban list kept for a day (the hash rotates daily anyway);
+  holding new messages for approval; Turnstile on connect (a third-party script, so it was left out).
+- **Who can connect.** Any origin, and any non-browser client. An `Origin` check in `handleChat` would stop other
+  sites embedding the room (not scripts); it needs a list that includes the local dev origins.
+- **Workers Free plan** (Durable Objects, per day, reset 00:00 UTC): 100,000 requests (each connect is one; incoming
+  frames count 20:1; the ping auto-response isn't billed), 13,000 GB-s of duration (an idle hibernated room costs none),
+  5M rows read, 100k rows written, 5 GB stored. A connect reads up to ~300 rows (prune + history); a post writes 1-2.
+  The Worker's own 100,000 requests/day are shared with the site, which runs the Worker first on every request. Past a
+  limit, calls fail until the reset: the page shows "Offline, retrying…".
+- **Retention.** 100 messages / 7 days, pruned only when someone connects or posts: with no visitors, expired rows stay
+  on disk (an alarm would delete them on time). They hold only what was already public in the room.
+- **CGNAT.** Per-client limits are per IP, so people behind one carrier NAT share them (8 sockets, 8 posts a minute).

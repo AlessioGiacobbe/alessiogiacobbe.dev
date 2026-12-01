@@ -16,7 +16,20 @@ export const sectionsItems = [
   },
   {
     name: "things_i_did",
+    // `icon` (optional) goes beside the title
     items: [
+      {
+        title: "squeeze",
+        description: "squeeze_descr",
+        icon: "lemon",
+        links: [{ icon: "itch", link: "https://alessiogiacobbe.itch.io/squeeze" }]
+      },
+      {
+        title: "gravity_swinger",
+        description: "gravity_swinger_descr",
+        icon: "ship",
+        links: [{ icon: "itch", link: "https://alessiogiacobbe.itch.io/gravity-swinger" }]
+      },
       {
         title: "formarsi_bene",
         description: "formarsi_bene_descr",
@@ -56,36 +69,44 @@ export const sectionsItems = [
       {
         title: "betamicroprocessor",
         description: "betamicroprocessor_descr",
-        links: [{ icon: "github", link: "https://github.com/AlessioGiacobbe/BetaMp-2017" }]
+        links: [
+          { icon: "github",       link: "https://github.com/AlessioGiacobbe/BetaMp-2017" },
+          { icon: "arrowUpRight", link: "https://rom-writer.alessiogiacobbe.dev/" }
+        ]
       }
     ]
   },
   {
+    // each job is a game card in the scene: `color` is its label's band (and the name, without a logo), `logo` (optional,
+    // a path under public/: the company's own, from its site) replaces the name, on `logoBg` (default white).
+    // `icon` is the company's square site icon, shown like a game's icon in the work list and banner, on `iconBg` (default white)
     name: "where_i_have_worked",
     items: [
       {
-        title: "Reset energia", since: "01/05/2025", role: "lead Backend Developer", url: "https://resetenergia.it/",
+        title: "Reset energia", color: "#6d67ff", logo: "/logos/reset.png", logoBg: "#6d67ff", icon: "/logos/reset.png", since: "01/05/2025", role: "lead Backend Developer", url: "https://resetenergia.it/",
         details: [
           "reset_detail_1",
           "reset_detail_2",
+          "reset_detail_3",
+          "reset_detail_4",
         ]
       },
       {
-        title: "onpage", since: "01/09/2023", end: "01/05/2025", role: "Full Stack Developer", url: "https://onpage.it/",
+        title: "onpage", color: "#52ca7c", logo: "/logos/onpage.svg", icon: "/logos/onpage-icon.png", iconBg: "#1f2328", since: "01/09/2023", end: "01/05/2025", role: "Full Stack Developer", url: "https://onpage.it/",
         details: [
           "onpage_detail_1",
           "onpage_detail_2",
         ]
       },
       {
-        title: "finsa", since: "01/01/2022", end: "01/09/2023", role: "Full Stack Developer", url: "https://finsa.it/it",
+        title: "finsa", color: "#0d0e0e", logo: "/logos/finsa.svg", icon: "/logos/finsa-icon.png", since: "01/01/2022", end: "01/09/2023", role: "Full Stack Developer", url: "https://finsa.it/it",
         details: [
           "finsa_detail_1",
           "finsa_detail_2",
         ]
       },
       {
-        title: "gaslini", since: "09/01/2020", end: "01/01/2022", role: "Full Stack Developer", url: "https://www.gaslini.org/",
+        title: "gaslini", color: "#1d1d1b", logo: "/logos/gaslini.svg", logoBg: "#a2bed2", icon: "/logos/gaslini-icon.png", since: "09/01/2020", end: "01/01/2022", role: "Full Stack Developer", url: "https://www.gaslini.org/",
         details: [
           "gaslini_detail_1",
           "gaslini_detail_2",

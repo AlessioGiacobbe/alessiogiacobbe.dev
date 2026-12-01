@@ -5,22 +5,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-yarn dev        # Start development server
-yarn build      # Production build
-yarn start      # Start production server
-yarn preview    # Build with OpenNext and run it locally in the Workers runtime
-yarn deploy     # Build with OpenNext and deploy to Cloudflare by hand
+yarn dev        # Vite dev server (renders client-side, no prerender)
+yarn build      # Production build into dist/: both locales prerendered
+yarn preview    # Build, then run the Worker and dist/ locally in the Workers runtime (wrangler dev)
 yarn lint       # Run ESLint (also runs automatically on pre-commit via Husky)
 ```
 
 There is no test suite — only linting.
 
-Hosted on Cloudflare Workers via `@opennextjs/cloudflare` (`wrangler.jsonc`, `open-next.config.ts`). Workers Builds deploys every push:
-`main` goes to production (alessiogiacobbe.dev, www), other branches get a preview URL (`yarn upload`).
+Hosted on Cloudflare Workers (`wrangler.jsonc`): the static `dist/` as Workers Static Assets, with `worker/index.js` in front of every
+request (apex → www 308, `/` → `/it` 307 for browsers preferring Italian unless the `lang` cookie says otherwise, immutable caching for `/assets/*`).
+`/api/chat` goes to the visitors' chat: a Durable Object (`ChatRoom`, binding `CHAT_ROOM`, from `chat/src/chat.js`) holding one room's
+WebSockets and history (SQLite storage). Wire format, limits and moderation (a word list in `chat/src/protocol.js`, admin deletes with the
+`CHAT_ADMIN_TOKEN` secret) are in `chat/README.md`. In `yarn dev` Vite proxies `/api/chat` to the chat's own Worker: `cd chat && npm run dev`.
 
 ## Architecture
 
-Single-page Next.js 15 portfolio site with bilingual support (EN/IT). All content lives on one route (`/`).
+Single-page Vite + Preact site (React APIs through `preact/compat`: `react` imports resolve to it) with bilingual support (EN/IT).
+`index.html` loads `main.js`, which hydrates `<LangProvider><Home/></LangProvider>`; at build time its `prerender()` renders the page into
+`dist/index.html` (en, served at `/`) and `dist/it/index.html` (it, served at `/it`), so the screens' content is in the HTML (SEO, no-WebGL fallback).
+Components are `.js` files with JSX (vite.config.js tells esbuild).
 
 ### Content is data-driven from one file
 
@@ -28,43 +32,114 @@ Single-page Next.js 15 portfolio site with bilingual support (EN/IT). All conten
 
 ### Component hierarchy
 
+The page is a handheld in a fixed full-screen three.js scene: a real DS Lite model (`public/ds.glb`, see below) floating in a room.
+The room is an animated backdrop from `components/backdrop.js` (original 16-bit battle-screen style: two procedural layers, palette cycling, per-row sine warps on a coarse pixel grid),
+drawn at ~240 rows into a small render target, scaled up with nearest filtering at the bottom of the device canvas, and kept quiet (each palette pulled
+towards its average and partly to grey, so it doesn't compete with the console). A new pick morphs in: pattern fields, warps, sizes and palette are
+interpolated (not cross-faded), and each layer's phases advance on the CPU at the blended speeds; `room` draws nothing and the CSS grid on `body` shows (also the fallback before WebGL).
+Don't use EarthBound's (or any game's) actual backgrounds: they're ROM art. Shadows are a blurred texture on a plane behind each console and card.
+The plastic gets its look from reflections: `studio()` in Handheld.js paints a small equirect panorama (sky gradient, three soft lights) used as the environment map.
+To read as a photographed object rather than a render: a warm `lamp` (point light, so its light falls off across the console), a cool `rim`
+from behind, a hemisphere light; ambient occlusion from GTAOPass, computed only (its output is off) and multiplied over the device canvas by
+`aoQuad` (the flat shadows are hidden while it runs), only inside the consoles' box on screen (`aoRect`: outside it there's only the room,
+which it leaves white, so the result is the same as a full pass); a sheen on the shell; a grain bump on the cards' plastic; film grain and a vignette
+over the whole page (`body::after`, `html::after`).
+Normals are rebuilt after `mergeVertices` (area-weighted): the exported ones leave diagonal shading seams on the shell.
+On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch, the on-screen power button or (when shut) a click anywhere toggle it.
+It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`).
+The top screen shows the head and the dialogue box; the bottom screen is the "game": a menu that opens one view at a time. B (or Esc) goes back.
+
 ```
-pages/index.js
-  └── Hero          — name, tagline
-  └── Sections      — maps sectionsItems → Section components
-        └── Section — labelled section with horizontal-scroll card row
-              └── TopicCard[]  — individual skill/project/job card
-                    └── TopicIcon  — icon registry (SVG assets + react-feather)
-  └── Contacts      — email, CV, social links
-  └── Footer
+pages/index.js           — `view` (menu / projects / work / chat / stack / themes / contacts), `open`, `theme`, `shell`, `backdrop`, `card`; keyboard
+  ├── Handheld           — loads the model, renders the head; adopts the two <Screen> elements (CSS3DRenderer)
+  ├── <Screen> top       — status bar (name, clock, Battery from navigator.getBattery), SpeechBubble: typewriter lines from `talk.<topic>`;
+  │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`)
+  └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
+        ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
+        ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
+        ├── ChatSection  — the chat (lazy-loaded): a 128x96 drawing sheet at 1.5x, a line of text; replaces ScrollPane
+        └── TopicIcon    — icon registry (react-icons)
 ```
+
+Buttons on the page and on the model are one set: the page dispatches `ds-press` (`detail: {name, dir}`) to animate a model button,
+clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (moves between panels), Enter = A, Esc = B; Start = menu, Select = themes.
+
+### Work as game cards
+
+Each job in `where_i_have_worked` is a game card floating beside the console in the work view only (two columns; on narrow screens a hand of cards
+along the bottom edge; other views send them below the view), always turned to the camera. The card is built in Handheld (`cardShape`: clipped corner,
+ridged grip `lipShape`, gold contacts on the back). Its sticker is drawn on a canvas by `cardFace()` from `cardLabel()` in WorkSection.js: years on a band
+in the job's `color`, the `logo` (the company's own, under public/logos/, taken from its site) on `logoBg`, or the name without one, the role. In the work list and the job's banner each company shows its square site `icon` (on `iconBg`), like a game's icon on the system menu. Drag one over the console and let go (or tap it in the work list): the page's `card` changes, and Handheld
+shuts the lid, tips the console's back edge towards the card, pops the old card out, slides the new one into Slot-1 (`SLOT`, the base's back edge), sits up, opens.
+On its way to the slot a card turns over on its long side (label down, contacts first, as in a real DS Lite), and back when it comes out.
+The work view then shows that job; `Eject` empties the slot. Cards and their shadows are drawn on the device canvas (`cardScene`, after the
+occlusion) and move to the top canvas (`penScene`), above the DOM screens, only while over a screen that shows; that canvas
+also draws the device as depth only (`ghost`), so a card can go behind it or into the slot. A pointerdown on a card is taken in the capture phase (and its click swallowed).
+
+### Themes and consoles
+
+`ThemesSection.js` holds the palettes, saved in localStorage (`ds-theme`, `ds-shell`, `ds-backdrop`). The third row picks the backdrop (`BACKDROPS` in backdrop.js).
+- Menu colour: 16 `THEMES`; `paint()` sets `--ds-accent` (the colour) and `--ds-ink` (darkened until it reads on white and carries white text). Use these, not fixed blues.
+- Name in the chat (`NameField`, first row): a new visitor gets a random one (`randomNick` in chat/src/protocol.js, "Curious Otter" /
+  "Lontra Gentile"), saved as `ds-chat-nick`; edited only here, checked with `cleanNick` and the word list (`rude`). protocol.js is
+  imported dynamically by the page, so it stays out of the first load. The sender's country comes from Cloudflare (`cf.country`, set by
+  `handleChat`), never from the page; messages show it as a flag.
+- Console colour: `SHELLS` (`body`, `button`, `text`). Handheld clones the model once per shell into a row of shut consoles; they only show while
+  `browsing` ("Browse consoles" in the themes view): the lid shuts, the row shrinks (`SMALL`) and spreads in (`BROWSE`) as a carousel with each name
+  under its console (DOM tags placed by the tick). Drag, swipe, wheel or d-pad move it (`onCentre`); a tap (or Enter) picks: that one zooms in and
+  opens, the others shrink away. Esc cancels.
+  The springs are `spring(x, v, goal, k, c)` in the tick: tune `k` (stiffness) and `c` (damping) there.
+
+Screens are laid out at 320x240 CSS px (sizes in `styles/globals.css` and the components are "screen pixels").
+Handheld sizes the outer div to the screen's on-screen pixels and sets `zoom` on the inner one, so text rasterises 1:1.
+Each <Screen>'s wrapper div is its "home" and must stay its only child (Handheld moves the node out and back).
+Layers, bottom to top: device canvas (WebGL: backdrop, consoles, cards), screens (DOM), top canvas (WebGL: depth-only device, a card over a screen).
+The top canvas is drawn only while a card is on it (`inked`); otherwise it's cleared once and left.
+The cards' shaders and textures are prepared on both canvases right after the first frame (`compileAsync`, `initTexture`), so the work view doesn't stall.
+Quality adapts (`govern` in the tick): under 50 fps it steps down the pixel ratio, then drops the occlusion; it steps back up with room to spare,
+and undoes a step that didn't help (a capped rate).
+The DOM can't be occluded by WebGL, so the screens fade out (and go `inert`) before the lid moves.
+Until the scene draws its first frame (`onReady`), the page shows a "Powering on" chip (`loading`).
+Without WebGL (`onFail`) the two screens stay in the page, stacked flat.
+
+### The model
+
+`public/ds.glb` (preloaded by `index.html`, fetched alongside three.js) is exported from a purchased DS Lite model (`project_main.blend`, not in the repo) by `scripts/export_ds.py`
+(run it with Blender: command in its docstring). Node names are the contract with Handheld.js: `base`, `lid` (origin on the hinge,
+rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|start|select`, `screen_bottom`, `screen_top`.
+Materials are rebuilt in Handheld.js by their Blender names (`Material`, `back`, `button`, `button_text`, `screen`, `lights`).
+Leave the model's own markings (labels, lid emblem) as they are.
+
+### The 3D head
+
+`public/head.json` + `public/head.png` are generated from `public/avatar.jpg` by `scripts/make_head.py`
+(MediaPipe face landmarks + hair/face segmentation → Delaunay mesh, texture crunched to 128px / 15-bit).
+Handheld renders it into a 256x192 nearest-filtered render target shown on the top screen.
+To use a new photo, rerun the script (setup steps in its docstring). `three` is dynamically imported so it stays out of the first load.
 
 ### Design system
 
-**Two-tone panna palette** — all colours defined in `tailwind.config.js`:
-
-| Token           | Hex       | Use                        |
-|-----------------|-----------|----------------------------|
-| `panna`         | `#FAF8F3` | Page background            |
-| `panna-2`       | `#F0EAE0` | Card background            |
-| `panna-border`  | `#DDD4C8` | Borders, dividers          |
-| `ink`           | `#3A2E25` | Primary text               |
-| `ink-muted`     | `#8A7D72` | Secondary text, icons      |
-
-Flat 2D design — no gradients, no animations, no shadows beyond the border.
+Inside the screens, a handheld system-menu look (an original rendition: own icons from react-icons, no console assets):
+striped grid with dotted crossings (`.ds-grid`), status bar of chips (`.ds-status`, `.ds-chip`), title bar (`.ds-title`),
+small system icons along the bottom (`.ds-icons` + `.ds-btn`), bevelled panels (`.ds-panel`: long `.ds-slot`, square-ish `.ds-app`)
+whose cursor is a blue frame with breathing corner brackets, plain cards (`.ds-card`), glass over each screen (`.ds::after`).
+Tokens are CSS variables in `styles/globals.css` (`--color-*`, `--ds-*`). Fonts: Nunito for text, Pixelify Sans (`.pixel`) for system labels.
+Both are self-hosted, latin subset only: woff2 files in `styles/fonts/`, `@font-face` and `--font-body` / `--font-pixel` in `styles/fonts.css`
+(Handheld reads `--font-body` to draw the cards' labels), preloaded by `index.html`. Avoid CJK fonts (hundreds of kB).
+Tailwind is 3.3: no `h-dvh` utilities, use `h-[100dvh]`; opacity modifiers only in steps of the default scale (e.g. `/80`, not `/85`).
 
 ### Key patterns
 
-- **No API/database** — all data is static JS objects.
-- **Styling**: Tailwind utility classes only. No CSS modules.
-- **No animations**: framer-motion, Spline, and frame-based PNG animations have been removed.
-- **State**: Local `useState` only — no Context, Redux, or Zustand.
-- **Icons**: SVG files in `/assets/` are imported as React components via `@svgr/webpack`. `react-feather` icons cover GitHub, Mail, etc. Both are registered in `TopicIcon.js`.
-- **i18n**: `next-translate` with `useTranslation('index')` hook. Translation keys live in `/locales/en/index.json` and `/locales/it/index.json`.
+- **No API/database** — all data is static JS objects; the one server part is the chat (`chat/`).
+- **Styling**: Tailwind utilities plus the few component classes above. No CSS modules.
+- **Motion**: the device (spin-in, lid, button presses), the head (drop-in on every boot, idle sway, watching the pointer), the dialogue box (keyed on topic and locale: it pops and retypes when either changes), CSS entrances that replay when a view opens (`.settle`; the page's chips leave the same way back with `.leave`). All respect `prefers-reduced-motion`.
+- **State**: Local `useState` only — no Redux or Zustand; the one Context is the language (`i18n.js`).
+- **Hydration**: the first client render must match the prerendered HTML (Preact silently keeps the server's attributes on a mismatch, it only fixes text):
+  anything time-based (years of experience) must render the same on server and client — round to months, not milliseconds; client-only values (clock, battery, localStorage) go in effects.
+- **i18n**: `useTranslation('index')` from `i18n.js` → `{ t, lang, switchTo }`; `t(key, vars, { returnObjects })` as next-translate had it (dotted keys, `{{var}}`, arrays with `returnObjects`, a missing key comes back as is).
+  Both locales' strings are in the bundle: the switch (`switchTo`) swaps them in place, pushes `/` or `/it`, sets `<html lang>` and the `lang` cookie; the 3D scene and the view stay.
+  Translation keys live in `/locales/en/index.json` and `/locales/it/index.json`.
 
 ### Adding a new icon
 
-1. Place the `.svg` in `/assets/`
-2. Import it in `components/TopicIcon.js` and add an entry to the `icons` map.
-
-SVG files are transformed into React components by `@svgr/webpack` (configured in `next.config.js`), so `import MyIcon from '../assets/myicon.svg'` renders as `<MyIcon className="..." />`.
+Import it from `react-icons` in `components/TopicIcon.js` and add an entry to the `icons` map.

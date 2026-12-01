@@ -1,22 +1,28 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "alessiogiacobbe-dev",
-  "main": ".open-next/worker.js",
+  // apex -> www, locale detection, cache headers; everything else is a static file from dist/
+  "main": "worker/index.js",
   "compatibility_date": "2026-11-25",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "assets": {
-    "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "directory": "dist",
+    "binding": "ASSETS",
+    // the Worker runs first on every request (the apex redirect covers every path)
+    "run_worker_first": true,
+    // dist/it/index.html is served at /it, as Next did (/it/ redirects there)
+    "html_handling": "drop-trailing-slash"
   },
-  // next/image resizing (the avatar)
-  "images": {
-    "binding": "IMAGES"
-  },
+  // the visitors' chat (chat/): one room, history in its SQLite storage. The admin token is a secret:
+  // npx wrangler secret put CHAT_ADMIN_TOKEN (without one, admin is off)
+  "durable_objects": { "bindings": [{ "name": "CHAT_ROOM", "class_name": "ChatRoom" }] },
+  "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }],
   "workers_dev": true,
-  // the apex redirects to www in next.config.js
   "routes": [
     { "pattern": "alessiogiacobbe.dev", "custom_domain": true },
     { "pattern": "www.alessiogiacobbe.dev", "custom_domain": true }
   ],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // wrangler dev: requests come in as www (by default they'd take the first route's host, the apex, and all redirect to production)
+  "dev": { "host": "www.alessiogiacobbe.dev" }
 }
