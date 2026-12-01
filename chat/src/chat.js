@@ -18,6 +18,8 @@ export class ChatRoom extends DurableObject {
         this.sql = ctx.storage.sql;
         this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, nick TEXT NOT NULL, text TEXT NOT NULL, doodle TEXT);
             CREATE TABLE IF NOT EXISTS salt (day INTEGER NOT NULL, value TEXT NOT NULL);`);
+        // the sender's country (Cloudflare's, from the IP: never sent by the page), added after the first version
+        if (!this.sql.exec("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'cc'").toArray().length) this.sql.exec('ALTER TABLE messages ADD COLUMN cc TEXT');
         // the page's keepalive is answered without waking the room
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
         // ponytail: posts per client live in memory, so a hibernation (no events at all for ~10 s) forgets them: at worst
@@ -32,9 +34,10 @@ export class ChatRoom extends DurableObject {
         }
         const { 0: socket, 1: server } = new WebSocketPair();
         this.ctx.acceptWebSocket(server, [client]);
-        server.serializeAttachment({ client, tokens: CONN_BURST, at: Date.now() });
+        const cc = request.headers.get('X-Chat-Country')?.match(/^(?!XX|T1)[A-Z]{2}$/)?.[0] ?? null;   // XX unknown, T1 Tor
+        server.serializeAttachment({ client, cc, tokens: CONN_BURST, at: Date.now() });
         this.prune();
-        send(server, { type: 'hello', messages: this.sql.exec('SELECT id, ts, nick, text, doodle FROM messages ORDER BY id').toArray() });
+        send(server, { type: 'hello', cc, messages: this.sql.exec('SELECT id, ts, nick, text, doodle, cc FROM messages ORDER BY id').toArray() });
         this.online();
         return new Response(null, { status: 101, webSocket: socket });
     }
@@ -56,9 +59,9 @@ export class ChatRoom extends DurableObject {
         const wait = this.wait(conn.client, now);
         if (wait) return send(ws, { type: 'error', code: 'rate', ref, retry: Math.ceil(wait / 1000) });
 
-        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle) VALUES (?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle).one();
+        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc) VALUES (?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc).one();
         this.prune(now);
-        const message = { id, ts: now, ...post };
+        const message = { id, ts: now, ...post, cc: conn.cc };
         for (const other of this.ctx.getWebSockets()) send(other, other === ws ? { type: 'msg', message, ref } : { type: 'msg', message });
     }
 
@@ -140,7 +143,10 @@ export async function handleChat(request, env) {
     const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('lobby'));
     if (request.method === 'GET') {
         if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
-        return room.fetch(request);
+        // the room gets the visitor's country from here (set, so a client can't choose it)
+        const headers = new Headers(request.headers);
+        headers.set('X-Chat-Country', request.cf?.country ?? '');
+        return room.fetch(new Request(request, { headers }));
     }
     if (request.method === 'DELETE') {
         if (!(await authorized(request, env.CHAT_ADMIN_TOKEN))) return new Response('Unauthorized', { status: 401 });

@@ -52,11 +52,12 @@ The top screen shows the head and the dialogue box; the bottom screen is the "ga
 ```
 pages/index.js           — `view` (menu / projects / work / chat / stack / themes / contacts), `open`, `theme`, `shell`, `backdrop`, `card`; keyboard
   ├── Handheld           — loads the model, renders the head; adopts the two <Screen> elements (CSS3DRenderer)
-  ├── <Screen> top       — status bar (name, clock, Battery from navigator.getBattery), SpeechBubble: typewriter lines from `talk.<topic>`
+  ├── <Screen> top       — status bar (name, clock, Battery from navigator.getBattery), SpeechBubble: typewriter lines from `talk.<topic>`;
+  │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`)
   └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
         ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
         ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
-        ├── ChatSection  — the chat (lazy-loaded, its own history pane beside a 128x96 drawing pad); replaces ScrollPane
+        ├── ChatSection  — the chat (lazy-loaded): a 128x96 drawing sheet at 1.5x, a line of text; replaces ScrollPane
         └── TopicIcon    — icon registry (react-icons)
 ```
 
@@ -79,6 +80,10 @@ also draws the device as depth only (`ghost`), so a card can go behind it or int
 
 `ThemesSection.js` holds the palettes, saved in localStorage (`ds-theme`, `ds-shell`, `ds-backdrop`). The third row picks the backdrop (`BACKDROPS` in backdrop.js).
 - Menu colour: 16 `THEMES`; `paint()` sets `--ds-accent` (the colour) and `--ds-ink` (darkened until it reads on white and carries white text). Use these, not fixed blues.
+- Name in the chat (`NameField`, first row): a new visitor gets a random one (`randomNick` in chat/src/protocol.js, "Curious Otter" /
+  "Lontra Gentile"), saved as `ds-chat-nick`; edited only here, checked with `cleanNick` and the word list (`rude`). protocol.js is
+  imported dynamically by the page, so it stays out of the first load. The sender's country comes from Cloudflare (`cf.country`, set by
+  `handleChat`), never from the page; messages show it as a flag.
 - Console colour: `SHELLS` (`body`, `button`, `text`). Handheld clones the model once per shell into a row of shut consoles; they only show while
   `browsing` ("Browse consoles" in the themes view): the lid shuts, the row shrinks (`SMALL`) and spreads in (`BROWSE`) as a carousel with each name
   under its console (DOM tags placed by the tick). Drag, swipe, wheel or d-pad move it (`onCentre`); a tap (or Enter) picks: that one zooms in and

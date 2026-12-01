@@ -57,6 +57,23 @@ export const rude = s => BLOCKED_RE.test(s.normalize('NFD').replace(/\p{M}/gu, '
     .replace(/[013457@$!аеорсухік]/g, c => LOOKALIKE[c])
     .replace(/\b[a-z](?:[^a-z0-9]+[a-z]\b)+/g, m => m.replace(/[^a-z]/g, '')));
 
+// a name for a new visitor, like "Curious Otter" / "Lontra Gentile" (adjectives that don't change with gender in
+// Italian); always within NICK_MAX, and clean
+const NAMES = {
+    en: [['Curious', 'Sleepy', 'Brave', 'Jolly', 'Quiet', 'Lucky', 'Swift', 'Cosmic', 'Fuzzy', 'Sunny', 'Clever', 'Gentle', 'Witty', 'Calm', 'Merry', 'Shy'],
+        ['Fox', 'Otter', 'Panda', 'Koala', 'Lynx', 'Heron', 'Gecko', 'Llama', 'Badger', 'Puffin', 'Owl', 'Moose', 'Raccoon', 'Turtle', 'Falcon', 'Squid']],
+    it: [['Gentile', 'Veloce', 'Felice', 'Ribelle', 'Audace', 'Cortese', 'Vivace', 'Loquace', 'Tenace', 'Celeste', 'Sagace', 'Fedele'],
+        ['Volpe', 'Lontra', 'Panda', 'Koala', 'Lince', 'Airone', 'Geco', 'Lama', 'Tasso', 'Gufo', 'Alce', 'Procione', 'Falco', 'Riccio', 'Delfino', 'Pinguino']],
+};
+const pick = list => list[Math.floor(Math.random() * list.length)];
+export function randomNick(lang) {
+    const [adjectives, animals] = NAMES[lang] ?? NAMES.en;
+    for (;;) {
+        const name = lang === 'it' ? `${pick(animals)} ${pick(adjectives)}` : `${pick(adjectives)} ${pick(animals)}`;
+        if (name.length <= NICK_MAX) return name;
+    }
+}
+
 // A client's post: {type: 'post', ref?, nick, text?, doodle?}. Returns {post: {nick, text, doodle}, ref} or {error, ref},
 // error being 'invalid' (wrong shape, too long, bad doodle), 'nick', 'empty' or 'rude' (a word from the list). Unknown fields are ignored.
 export function parsePost(m) {

@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import useTranslation from '../i18n';
 import { FiChevronsRight } from 'react-icons/fi';
+import { LuDices } from 'react-icons/lu';
 import { BACKDROPS, backdropSwatch } from './backdrop';
 
 // the handheld's sixteen "favourite colours": the one you pick recolours the menu (cursor, icons, links, scroll bar)
@@ -41,9 +43,40 @@ export function paint(name) {
     root.setProperty('--ds-ink', `rgb(${rgb.map(c => Math.round(c * f * 255)).join(' ')})`);
 }
 
-// the menu's favourite colour (4x4, as in a handheld's settings), the console (picked in a carousel of consoles: onBrowse),
-// the room behind
-export default function ThemesSection({ theme, shell, backdrop, onTheme, onBrowse, onBackdrop }) {
+// the visitor's name in the chat: saved on Enter or leaving the field, or a random one from the dice. onNick(name)
+// returns an error key (too short, a rude word), and the field goes back to the saved name
+function NameField({ nick, onNick }) {
+    const { t } = useTranslation('index');
+    const [draft, setDraft] = useState(nick);
+    const [error, setError] = useState(null);
+    useEffect(() => setDraft(nick), [nick]);
+    const save = name => {
+        const problem = onNick(name);
+        setError(problem);
+        if (problem) setDraft(nick);
+    };
+    return (
+        <div className="flex w-full flex-col gap-1">
+            <label htmlFor="ds-name" className="pixel text-[12px] text-muted">{t('theme_name')}</label>
+            <div className="flex gap-1.5">
+                <input id="ds-name" value={draft} maxLength={16} autoComplete="off" spellCheck={false} enterKeyHint="done"
+                    onChange={e => { setDraft(e.target.value); setError(null); }}
+                    onBlur={() => draft !== nick && save(draft)}
+                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDraft(nick); e.currentTarget.blur(); } }}
+                    aria-invalid={!!error} aria-describedby={error ? 'ds-name-error' : undefined}
+                    className="pixel h-7 min-w-0 flex-1 rounded-[4px] border border-[#6f757d] bg-white px-2 text-[14px] text-[var(--ds-ink)] shadow-[inset_0_1px_2px_rgb(0_0_0/0.15)] focus:border-[var(--ds-ink)] focus:outline-none focus:shadow-[0_0_0_1px_var(--ds-accent)]" />
+                <button type="button" onClick={() => save()} aria-label={t('name_random')} title={t('name_random')} className="ds-btn h-7 w-8">
+                    <LuDices size={15} strokeWidth={2.25} aria-hidden="true" />
+                </button>
+            </div>
+            {error && <p id="ds-name-error" role="alert" className="settle text-[11px] font-bold text-[#b3261e]">{t(error)}</p>}
+        </div>
+    );
+}
+
+// the visitor's name in the chat, the menu's favourite colour (4x4, as in a handheld's settings), the console (picked
+// in a carousel of consoles: onBrowse), the room behind
+export default function ThemesSection({ theme, shell, backdrop, nick, onNick, onTheme, onBrowse, onBackdrop }) {
     const { t } = useTranslation('index');
     const palette = (label, names, value, onPick, swatch, cols, from, key = 'colors') => (
         <div className="flex w-full flex-col gap-1">
@@ -58,6 +91,7 @@ export default function ThemesSection({ theme, shell, backdrop, onTheme, onBrows
     );
     return (
         <div className="flex flex-col gap-2.5 px-6 py-2.5">
+            <NameField nick={nick} onNick={onNick} />
             {palette(t('theme_menu'), Object.keys(THEMES), theme, onTheme, name => ({ '--swatch': THEMES[name] }), 'grid-cols-4', 0)}
             <div className="flex w-full flex-col gap-1">
                 <p className="pixel text-[12px] text-muted">{t('theme_console')}: <span className="text-[var(--color-ink)]">{t(`colors.${shell}`)}</span></p>

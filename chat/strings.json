@@ -6,7 +6,6 @@
             "empty": "No messages yet. Draw something!",
             "said": "{{nick}}: {{text}}",
             "doodle_by": "Doodle by {{nick}}",
-            "nick": "Nickname",
             "canvas": "Drawing pad: draw with a mouse, pen or finger",
             "tools": "Drawing tools",
             "pen": "Pen",
@@ -22,7 +21,10 @@
             "error_nick": "Pick a nickname of 2-16 letters",
             "error_empty": "Write or draw something first",
             "error_rude": "Keep it clean, please",
-            "error_invalid": "That message wasn't accepted"
+            "error_invalid": "That message wasn't accepted",
+            "you": "Posting as",
+            "rename": "Change it in Themes",
+            "nowhere": "Somewhere"
         }
     },
     "it": {
@@ -32,7 +34,6 @@
             "empty": "Ancora nessun messaggio. Disegna qualcosa!",
             "said": "{{nick}}: {{text}}",
             "doodle_by": "Disegno di {{nick}}",
-            "nick": "Nickname",
             "canvas": "Area di disegno: disegna con mouse, penna o dito",
             "tools": "Strumenti di disegno",
             "pen": "Penna",
@@ -48,7 +49,10 @@
             "error_nick": "Scegli un nickname di 2-16 lettere",
             "error_empty": "Prima scrivi o disegna qualcosa",
             "error_rude": "Niente parolacce, grazie",
-            "error_invalid": "Messaggio non accettato"
+            "error_invalid": "Messaggio non accettato",
+            "you": "Scrivi come",
+            "rename": "Puoi cambiarlo in Temi",
+            "nowhere": "Da qualche parte"
         }
     }
 }

@@ -16,6 +16,7 @@ export default function SpeechBubble({ lines, onTalking }) {
     }, [shown, done, text]);
 
     useEffect(() => onTalking(!done), [done, onTalking]);
+    useEffect(() => () => onTalking(false), [onTalking]);   // taken off the screen mid-line (the chat): the head stops
 
     function advance() {
         if (!done) return setShown(text.length);

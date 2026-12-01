@@ -113,6 +113,9 @@ export default function Home() {
     const [card, setCard] = useState(-1);   // the job whose card is in the console
     const [browsing, setBrowsing] = useState(false);   // picking a console in the carousel (themes view)
     const [centre, setCentre] = useState(0);           // the console in the carousel's middle
+    const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
+    const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
+    const names = useRef(null);                        // chat/src/protocol.js, loaded after the page
     const years = new Date().getFullYear() - 2019;
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
@@ -147,6 +150,29 @@ export default function Home() {
         } catch {}
     }, []);
     useEffect(() => paint(theme), [theme]);
+    // a new visitor gets a random name, like "Curious Otter", kept on this device. The name rules (and the word list) come
+    // with the chat's code, loaded after the page
+    useEffect(() => {
+        import('../chat/src/protocol.js').then(protocol => {
+            names.current = protocol;
+            let saved = '';
+            try { saved = protocol.cleanNick(localStorage.getItem('ds-chat-nick') ?? ''); } catch {}
+            if (saved.length < protocol.NICK_MIN || protocol.rude(saved)) saved = protocol.randomNick(document.documentElement.lang);
+            setNick(saved);
+            try { localStorage.setItem('ds-chat-nick', saved); } catch {}
+        }, () => {});
+    }, []);
+    // a name typed in the themes view (or the dice: no name, a random one). Returns an error key, or null once saved
+    const rename = useCallback(name => {
+        const protocol = names.current;
+        if (!protocol) return null;
+        const next = name === undefined ? protocol.randomNick(lang) : protocol.cleanNick(name);
+        if (next.length < protocol.NICK_MIN) return 'chat.error_nick';
+        if (protocol.rude(next)) return 'chat.error_rude';
+        setNick(next);
+        try { localStorage.setItem('ds-chat-nick', next); } catch {}
+        return null;
+    }, [lang]);
     const pick = (key, set) => name => {
         press('btn_a');
         set(name);
@@ -226,21 +252,24 @@ export default function Home() {
                         <span className="ds-chip">Alessio</span>
                         <span className="flex items-center gap-1"><span className="ds-chip"><Clock /></span><Battery t={t} /></span>
                     </div>
-                    <div role="img" aria-label={t('portrait_alt')} className="min-h-0 flex-1 py-1">
-                        {noGL && (
-                            <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
-                        )}
-                    </div>
-                    <div className="px-2 pb-2">
-                        <SpeechBubble key={`${lang}:${topic === 'card' ? `card${card}` : topic}`} lines={t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
-                    </div>
+                    {/* in the chat the top screen shows its history (ChatSection renders into it), over the head */}
+                    {view === 'chat' ? <div ref={setChatTop} className="ds-grid flex min-h-0 flex-1 flex-col" /> : <>
+                        <div role="img" aria-label={t('portrait_alt')} className="min-h-0 flex-1 py-1">
+                            {noGL && (
+                                <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
+                            )}
+                        </div>
+                        <div className="px-2 pb-2">
+                            <SpeechBubble key={`${lang}:${topic === 'card' ? `card${card}` : topic}`} lines={t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
+                        </div>
+                    </>}
                 </Screen>
 
                 <Screen screenRef={bottom} className="ds-grid">
                     {view !== 'menu' && <h2 className="ds-title pixel">{t(`tabs.${view}`)}</h2>}
                     {/* keyed: a new view starts scrolled to the top and replays its entrance */}
-                    {/* the chat has its own scroll area (the history) beside its drawing pad */}
-                    {view === 'chat' ? <Suspense fallback={null}><ChatSection t={t} /></Suspense> : <ScrollPane key={view}>
+                    {/* the chat: its drawing pad here, its history on the top screen */}
+                    {view === 'chat' ? <Suspense fallback={null}><ChatSection t={t} nick={nick} top={chatTop} /></Suspense> : <ScrollPane key={view}>
                         {view === 'menu' && (
                             <div className="grid h-full grid-rows-[52px_58px_52px] content-center gap-1.5 px-6">
                                 {panel('contacts', 'ds-slot', <>
@@ -266,7 +295,7 @@ export default function Home() {
                         {view === 'work' && <WorkSection card={card} onInsert={insert} />}
                         {view === 'stack' && <StackSection />}
                         {view === 'contacts' && <Contacts t={t} />}
-                        {view === 'themes' && <ThemesSection theme={theme} shell={shell} backdrop={backdrop}
+                        {view === 'themes' && <ThemesSection theme={theme} shell={shell} backdrop={backdrop} nick={nick} onNick={rename}
                             onTheme={pick('ds-theme', setTheme)} onBrowse={() => { press('btn_a'); setBrowsing(true); }} onBackdrop={pick('ds-backdrop', setBackdrop)} />}
                     </ScrollPane>}
                     {/* the system icons along the bottom edge */}

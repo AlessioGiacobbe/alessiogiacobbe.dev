@@ -1,6 +1,6 @@
 // Self-check of the chat's validation (src/protocol.js): `npm run check`. Prints "ok" or throws.
 import assert from 'node:assert/strict';
-import { DOODLE_W, DOODLE_H, DOODLE_B64, MAX_TEXT, clientKey, packDoodle, parsePost, unpackDoodle } from './src/protocol.js';
+import { DOODLE_W, DOODLE_H, DOODLE_B64, MAX_TEXT, clientKey, packDoodle, parsePost, randomNick, unpackDoodle } from './src/protocol.js';
 
 const blank = new Uint8Array(DOODLE_W * DOODLE_H);
 const dot = blank.slice();
@@ -44,6 +44,9 @@ for (const text of ['cazzo', 'CAZZZZO', 'c.a.z.z.o', 'che cazzata', 'stronzò', 
 assert.equal(post({ nick: 'Stronzo', text: 'ciao' }).error, 'rude');
 for (const text of ['culture e cultura', 'un cocktail', 'Niger', 'shiitake', 'che figata', 'Dickens', 'fire retardant', 'Scunthorpe', 'assistant', 'mercato', 'porca miseria', 'class', 'documento', 'e a casa'])
     assert.equal(post({ text }).error, undefined, text);
+
+// a new visitor's name passes the room's own checks, in both languages
+for (let i = 0; i < 300; i++) for (const lang of ['en', 'it']) assert.equal(post({ nick: randomNick(lang), text: 'hi' }).error, undefined);
 
 // rate-limit keys: IPv4 as is, IPv6 by /64
 assert.equal(clientKey('203.0.113.7'), '203.0.113.7');

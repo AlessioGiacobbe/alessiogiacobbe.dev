@@ -38,12 +38,13 @@ Client to room, the only message:
 Room to client:
 
 ```js
-{ type: 'hello', messages: [message, ...] }   // on connect: the history, oldest first
+{ type: 'hello', cc, messages: [message, ...] }   // on connect: your country (or null), the history, oldest first
 { type: 'msg', message, ref? }                 // a new message to everyone; `ref` only to its sender (the ack)
 { type: 'online', n }                          // open sockets, on every join and leave
 { type: 'error', code, ref, retry? }           // to the sender: 'rate' (retry: seconds) | 'nick' | 'empty' | 'rude' (word list, src/protocol.js) | 'invalid'
 { type: 'delete', id } / { type: 'clear' }     // admin actions
-// message = { id, ts (ms), nick, text, doodle }; ids only grow
+// message = { id, ts (ms), nick, text, doodle, cc }; ids only grow. cc: the sender's country, ISO 3166 alpha-2
+// (Cloudflare's, from the IP, added by handleChat), or null
 ```
 
 A doodle is a 128x96 1-bit bitmap: rows top to bottom, 8 pixels per byte, leftmost pixel in the high bit, base64
@@ -68,7 +69,8 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
   Posts per client are counted in memory: a hibernation (no events at all for ~10 s) forgets them, so one client can
   get at most about twice the per-minute limit.
 - History: the last 100 messages from the last 7 days, pruned on every connect and post.
-- Stored per message: id, time, nick, text, doodle. Nothing else.
+- Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare; not the IP).
+  Nothing else.
 
 ## Admin
 
