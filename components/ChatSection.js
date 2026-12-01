@@ -306,7 +306,7 @@ export default function ChatSection({ t, nick, top, url }) {
                         className="absolute inset-0 h-[192px] w-[256px] cursor-crosshair touch-none [image-rendering:pixelated]" />
                     <input value={text} onChange={e => setText(e.target.value)} maxLength={MAX_TEXT} placeholder={t('chat.placeholder')}
                         aria-label={t('chat.message')} enterKeyHint="send" autoComplete="off"
-                        className="absolute inset-x-0 top-0 h-[23px] px-2 text-[13px] font-semibold [background-color:color-mix(in_srgb,var(--ds-accent)_8%,#fff)] placeholder:text-[#6f757d] focus:shadow-[inset_0_-2px_0_var(--ds-accent)] focus:outline-none" />
+                        className="absolute inset-x-0 top-0 h-[24px] appearance-none rounded-none border-b border-[#9ea3aa] px-2 text-[13px] font-semibold [background-color:color-mix(in_srgb,var(--ds-accent)_8%,#fff)] placeholder:text-[#6f757d] focus:border-[var(--ds-accent)] focus:shadow-[inset_0_-1px_0_var(--ds-accent)] focus:outline-none" />
                     <p role="status" className="pointer-events-none absolute inset-x-1 bottom-1.5 text-center">
                         {shown && <span className="settle inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1.5 text-[11px] font-bold leading-5 text-[#3a4048]">{shown}</span>}
                     </p>

@@ -91,7 +91,7 @@ const blob = (g, w, h) => {
     g.fillRect(0, 0, w, h);
 };
 
-// a card's sticker, laid out like a real one: a white band on top with the maker's name (the site's own), the art (the
+// a card's sticker, laid out like a real one: a white band on top with the console's name, the art (the
 // company's logo, or its name, on its own background; a tab rises into the band), a round badge with the years, the
 // role and the company's name in a pill beside it, a white band below with the card's code
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -105,15 +105,15 @@ function cardFace(THREE, { name, period, role, color, logoBg = '#eef0f2' }, font
         g.fillRect(0, 0, w, h);
         g.textBaseline = 'middle';
 
-        // the maker: a light word, letter-spaced, and a heavy one
+        // the console: a light word, letter-spaced, and a heavy one (typed in the site's font, not the logo)
         g.fillStyle = '#1b1b1b';
         g.font = `600 ${Math.round(h * 0.05)}px ${fonts.body}`;
         g.letterSpacing = `${Math.round(w * 0.012)}px`;
-        const first = 'ALESSIO', firstW = g.measureText(first).width;
-        g.font = `900 ${Math.round(h * 0.08)}px ${fonts.body}`;
+        const first = 'NINTENDO', firstW = g.measureText(first).width;
+        g.font = `900 ${Math.round(h * 0.1)}px ${fonts.body}`;
         g.letterSpacing = '0px';
-        const second = 'GIACOBBE', x = (w - firstW - w * 0.015 - g.measureText(second).width) / 2;
-        g.fillText(second, x + firstW + w * 0.015, h * 0.09);
+        const second = 'DS', x = (w - firstW - w * 0.015 - g.measureText(second).width) / 2;
+        g.fillText(second, x + firstW + w * 0.015, h * 0.088);
         g.font = `600 ${Math.round(h * 0.05)}px ${fonts.body}`;
         g.letterSpacing = `${Math.round(w * 0.012)}px`;
         g.fillText(first, x, h * 0.092);
@@ -192,7 +192,7 @@ function cardFace(THREE, { name, period, role, color, logoBg = '#eef0f2' }, font
         g.fillStyle = on(color);
         g.font = `900 ${Math.round(w * 0.048)}px ${fonts.body}`;
         g.fillText(from, cx, cy - w * 0.025);
-        g.fillText(to, cx, cy + w * 0.028);
+        g.fillText(to, cx, cy + w * 0.028, r * 1.5);
 
         // the role, and the name in a pill
         g.textAlign = 'left';
@@ -647,7 +647,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const gold = new THREE.MeshStandardMaterial({ color: '#d9b25a', metalness: 1, roughness: 0.3 });
             const recess = new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.8 });
             const lettering = new THREE.MeshStandardMaterial({ map: cardBack(THREE, fonts), transparent: true, depthWrite: false, roughness: 0.65 });
-            const cards = live.current.cardInfo.map((info, i) => {
+            let drawn = live.current.cardInfo;
+            const cards = drawn.map((info, i) => {
                 const map = cardFace(THREE, info, fonts, logos[i]);
                 map.anisotropy = pen.capabilities.getMaxAnisotropy();
                 const group = new THREE.Group().add(new THREE.Mesh(shellGeometry, plastic));
@@ -663,7 +664,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 group.add(label, contacts, back, new THREE.Mesh(arrowGeometry, recess));
                 cardScene.add(group);
                 return {
-                    i, group, shadow: makeShadow(cardScene), state: 'home', u: 0, face: 1, lift: 0, roll: 0,
+                    i, group, label, shadow: makeShadow(cardScene), state: 'home', u: 0, face: 1, lift: 0, roll: 0,
                     pos: new THREE.Vector3(0, -20, CARD_Z), vel: new THREE.Vector3(), home: new THREE.Vector3(), away: new THREE.Vector3(), offset: new THREE.Vector3(),
                 };
             });
@@ -1105,6 +1106,15 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 rise.copy(entry).addScaledVector(outward, 0.5).addScaledVector(front, 0.9);
 
                 // the cards; `dealt`: how long the work view has been calling them in
+                if (live.current.cardInfo !== drawn) {   // the language changed (the badge's "present")
+                    drawn = live.current.cardInfo;
+                    for (const c of cards) {
+                        const { material } = c.label, old = material.map;
+                        material.map = cardFace(THREE, drawn[c.i], fonts, logos[c.i]);
+                        material.map.anisotropy = old.anisotropy;
+                        old.dispose();
+                    }
+                }
                 dealt = working && spin === 1 ? dealt + dt : 0;
                 raycaster.setFromCamera(ndc, camera);
                 hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
