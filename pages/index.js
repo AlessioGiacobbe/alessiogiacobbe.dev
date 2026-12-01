@@ -224,7 +224,7 @@ export default function Home() {
         <>
             <h1 className="visually-hidden">Alessio Giacobbe</h1>
 
-            {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} browsing={browsing}
+            {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
                 cards={cards} card={card} backdrop={backdrop}
                 onToggle={toggle} onButton={button} onPickShell={pickShell}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
@@ -252,8 +252,9 @@ export default function Home() {
                         <span className="ds-chip">Alessio</span>
                         <span className="flex items-center gap-1"><span className="ds-chip"><Clock /></span><Battery t={t} /></span>
                     </div>
-                    {/* in the chat the top screen shows its history (ChatSection renders into it), over the head */}
-                    {view === 'chat' ? <div ref={setChatTop} className="ds-grid flex min-h-0 flex-1 flex-col" /> : <>
+                    {/* in the chat the top screen shows its history (ChatSection renders into it); the head, small, keeps the
+                        strip on the left (Handheld moves it there) */}
+                    {view === 'chat' ? <div ref={setChatTop} className={`flex min-h-0 flex-1 flex-col ${noGL ? 'ds-grid' : 'pl-[60px]'}`} /> : <>
                         <div role="img" aria-label={t('portrait_alt')} className="min-h-0 flex-1 py-1">
                             {noGL && (
                                 <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
