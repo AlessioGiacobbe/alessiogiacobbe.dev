@@ -69,7 +69,7 @@ clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (m
 ### Work as game cards
 
 Each job in `where_i_have_worked` is a game card floating beside the console in the work view only (two columns; on narrow screens a hand of cards
-along the bottom edge; other views send them below the view), always turned to the camera. The card is built in Handheld (`cardShape`: clipped corner,
+along the bottom edge; dealt in one after another, each from the corner nearest it; other views send them back out there), always turned to the camera. The card is built in Handheld (`cardShape`: clipped corner,
 ridged grip `lipShape`, gold contacts on the back). Its sticker is drawn on a canvas by `cardFace()` from `cardLabel()` in WorkSection.js: years on a band
 in the job's `color`, the `logo` (the company's own, under public/logos/, taken from its site) on `logoBg`, or the name without one, the role. In the work list and the job's banner each company shows its square site `icon` (on `iconBg`), like a game's icon on the system menu. Drag one over the console and let go (or tap it in the work list): the page's `card` changes, and Handheld
 shuts the lid, tips the console's back edge towards the card, pops the old card out, slides the new one into Slot-1 (`SLOT`, the base's back edge), sits up, opens.
