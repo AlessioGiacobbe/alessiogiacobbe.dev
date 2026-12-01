@@ -12,8 +12,6 @@
     "pogboy_descr": "A work in progress Game Boy emulator I made to learn Rust",
     "gaslini": "Ospedale Giannina Gaslini",
     "freelance": "Freelancer",
-    "isaac_leaderboard": "BoI Leaderboard",
-    "isaac_leaderboard_descr": "A cute online leaderboard to keep the scores of a board game",
     "betamicroprocessor": "β microprocessor",
     "betamicroprocessor_descr": "A custom educative microprocessor built with Logisim based on the Zilog Z80 architecture",
     "ruve": "RuVe",

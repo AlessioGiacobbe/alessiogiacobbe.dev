@@ -59,14 +59,6 @@ export const sectionsItems = [
         links: [{ icon: "github", link: "https://github.com/AlessioGiacobbe/PogBoy" }]
       },
       {
-        title: "isaac_leaderboard",
-        description: "isaac_leaderboard_descr",
-        links: [
-          { icon: "github",       link: "https://github.com/AlessioGiacobbe/IsaacLeaderboard-Frontend" },
-          { icon: "arrowUpRight", link: "https://isaac.alessiogiacobbe.dev/" }
-        ]
-      },
-      {
         title: "betamicroprocessor",
         description: "betamicroprocessor_descr",
         links: [
