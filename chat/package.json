@@ -1,0 +1,13 @@
+{
+  "name": "alessiogiacobbe-chat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8788",
+    "check": "node check.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

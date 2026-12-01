@@ -1,0 +1,14 @@
+// LOCAL DEV ONLY (`npm run dev`: ws://localhost:8788/api/chat). No routes, no custom domains, not deployed from here:
+// in production the room is mounted by the site's own Worker, see README.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "chat-local",
+  "main": "src/chat.js",
+  "compatibility_date": "2026-11-25",
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "CHAT_ROOM", "class_name": "ChatRoom" }]
+  },
+  "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }]
+}
