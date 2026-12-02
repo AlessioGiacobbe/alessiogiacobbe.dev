@@ -93,9 +93,6 @@ function Contacts({ t }) {
                 <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiGithub size={18} />GitHub</a>
                 <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiLinkedin size={18} />LinkedIn</a>
             </div>
-            <p className="settle text-center text-[0.6875rem] font-semibold text-muted" style={{ '--i': 3 }}>
-                {t('footer_developed_by')} · <a href="https://github.com/AlessioGiacobbe/alessiogiacobbe.dev" className="underline">{t('source')}</a>
-            </p>
         </div>
     );
 }
