@@ -127,7 +127,8 @@ export default function Home() {
     // a card goes in (dropped on the console, or tapped in the list): its story opens on the screens
     const insert = useCallback(i => { press('btn_a'); setCard(i); setView('work'); setOpen(true); }, []);
     const back = useCallback(() => { press('btn_b'); setView('menu'); }, []);
-    const toggle = useCallback(() => { press('power'); setOpen(o => !o); }, []);
+    // the switch slides first, then the console goes off (or on)
+    const toggle = useCallback(() => { press('power'); setTimeout(() => setOpen(o => !o), 160); }, []);
     // the cursor: the d-pad moves it over the screen's panels, A picks the one it's on
     const step = useCallback(by => {
         const items = [...bottom.current.querySelectorAll('.ds-panel')];
