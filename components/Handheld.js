@@ -498,6 +498,32 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 aoMap.image = ao;
                 aoMap.needsUpdate = true;
             }
+            // the power switch, after a real one: a flat slider, rounded, nearly flush with the side, in the slot the base
+            // has for it (around its origin: z -0.266 to 0.162, y ±0.045, 0.05 deep), resting at the front end with a small
+            // raised arrow the way it slides (towards the hinge, -z). Its occlusion is one sample, from the old one's outer face
+            {
+                const power = model.getObjectByName('power'), old = power.geometry, at = old.getAttribute('position'), uv = old.getAttribute('uv');
+                let u = 0, v = 0, n = 0;
+                for (let i = 0; i < old.index.count; i += 3) {
+                    const t = [0, 1, 2].map(k => old.index.getX(i + k));
+                    if (t.every(a => Math.abs(at.getX(a) - 0.046) < 0.002)) for (const a of t) { u += uv.getX(a); v += uv.getY(a); n++; }
+                }
+                // drawn in the slider's face (x along -z, y up), pushed out along +x
+                const round = (x0, y0, x1, y1, r) => new THREE.Shape().moveTo(x0 + r, y0)
+                    .lineTo(x1 - r, y0).quadraticCurveTo(x1, y0, x1, y0 + r).lineTo(x1, y1 - r).quadraticCurveTo(x1, y1, x1 - r, y1)
+                    .lineTo(x0 + r, y1).quadraticCurveTo(x0, y1, x0, y1 - r).lineTo(x0, y0 + r).quadraticCurveTo(x0, y0, x0 + r, y0);
+                const body = new THREE.ExtrudeGeometry(round(-0.152, -0.034, 0.149, 0.034, 0.018),
+                    { depth: 0.04, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 3, curveSegments: 4 }).translate(0, 0, -0.014);
+                const arrow = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(-0.04, 0.02).lineTo(0.045, 0).lineTo(-0.04, -0.02).lineTo(-0.04, 0.02),
+                    { depth: 0.002, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2 }).translate(0, 0, 0.032);
+                const knob = mergeGeometries([body, arrow]).rotateY(Math.PI / 2);
+                knob.deleteAttribute('normal');
+                const uvs = knob.getAttribute('uv');
+                for (let i = 0; i < uvs.count; i++) uvs.setXY(i, u / (n || 1), v / (n || 1));
+                power.geometry = mergeVertices(knob);
+                power.geometry.computeVertexNormals();
+                [old, body, arrow, knob].forEach(g => g.dispose());
+            }
             // copies made before the screens are attached: the row of consoles, and the depth-only one for the top layer
             const twinModels = live.current.shells.map(() => model.clone(true));
             const ghost = model.clone(true);
@@ -505,7 +531,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const node = name => model.getObjectByName(name);
             const lid = node('lid'), hinge = node('hinge'), power = node('power'), dpad = node('dpad');
             const pressable = PRESSABLE.map(node);
-            [...pressable, power].forEach(o => { o.userData.rest = o.position.clone(); o.userData.press = 0; });
+            [...pressable, power].forEach(o => { o.userData.rest = o.position.clone(); o.userData.press = 0; o.userData.at = -Infinity; });
 
             // modelled lying on a table: stand it up so the bottom screen faces the camera
             model.rotation.x = Math.PI / 2;
@@ -527,6 +553,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             let tapped = -Infinity;
             const press = (o, dir) => {
                 o.userData.press = 1;
+                o.userData.at = performance.now();
                 o.userData.dir = dir;
                 if (performance.now() - tapped > 400) bump(o.getWorldPosition(local));
             };
@@ -960,7 +987,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             let peek = 0, peekVel = 0, peekHover = -1;
             // the pointer near the power switch (on the right side): how far the console has turned it out
             // (and it's under the pointer, give or take: the slider itself is a small target)
-            let reach = 0, reachVel = 0, switchPx = Infinity, onSwitch = false;
+            let reach = 0, reachVel = 0, switchPx = Infinity, onSwitch = false, slide = 0, slideVel = 0;
             const switchAt = new THREE.Vector3();
             // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
             // towards `side`, `attend` leans it towards a card held near
@@ -1180,14 +1207,18 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                         element.inert = !on;
                     }
                 }
-                for (const o of [...pressable, power]) {
+                for (const o of pressable) {
                     const p = (o.userData.press *= 0.8), { rest, dir } = o.userData;
-                    if (o === power) o.position.z = rest.z + p * 0.09;
-                    else if (o === dpad) {
+                    if (o === dpad) {
                         o.position.y = rest.y - p * 0.01;
                         o.rotation.set(dir === 'up' ? -0.16 * p : dir === 'down' ? 0.16 * p : 0, 0, dir === 'left' ? 0.16 * p : dir === 'right' ? -0.16 * p : 0);
                     } else o.position.y = rest.y - p * 0.025;
                 }
+                // the switch slides to the end of its slot (towards the hinge), is held there a moment and springs back,
+                // stopping dead at either end
+                [slide, slideVel] = spring(slide, slideVel, now - power.userData.at < 220 ? 1 : 0, 500, 26);
+                if (slide !== clamp(slide)) [slide, slideVel] = [clamp(slide), 0];
+                power.position.z = power.userData.rest.z - slide * 0.1;
 
                 // the depth-only copy follows the device; Slot-1 as it is this frame
                 device.updateMatrixWorld(true);
