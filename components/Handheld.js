@@ -690,8 +690,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             // each (its side, for one level with the centre), where they come in from
             let cardScale = 1, edgeW = 10, edgeH = 10, placed = false;
             const layout = () => {
-                edgeH = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
-                edgeW = edgeH * camera.aspect;
+                // half the window at the cards' depth (on iOS the canvas runs on under the bars: only the window counts)
+                const half = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
+                edgeW = half * camera.aspect;
+                edgeH = (half * viewSeen) / viewH;
                 const n = cards.length, rows = Math.ceil(n / 2), room = edgeW - width / 2 - 0.15;
                 cardScale = Math.min(1, room / (CARD_W * 1.35), (edgeH * 2) / (rows * CARD_H * 1.35));
                 if (cardScale >= 0.65) {
@@ -713,20 +715,21 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 placed = true;
             };
 
-            // viewW x viewH: the canvas; the camera frames the window's part of it (edge: `lift` px down, `seen` px tall)
-            let viewW = 1, viewH = 1, lift = 0, unitPx = 1, beside = 1, besideRoom = false;
+            // viewW x viewH: the canvas; the window is the part of it `lift` px down, `viewSeen` px tall (all of it but on iOS)
+            let viewW = 1, viewH = 1, viewSeen = 1, lift = 0, unitPx = 1, beside = 1, besideRoom = false;
             const resize = () => {
                 if (edge) {
                     scrollTo(0, LIFT);
                     lift = scrollY;
                 }
-                const w = (viewW = el.clientWidth), h = (viewH = el.clientHeight), seen = edge ? innerHeight : h;
+                const w = (viewW = el.clientWidth), h = (viewH = el.clientHeight), seen = (viewSeen = edge ? innerHeight : h);
                 // px per model unit: the open device fits the height, the screen fits the width, and a narrow view still
                 // shows most of the device (phones crop its sides)
                 const k = (unitPx = Math.min((seen * 0.92) / openHeight, (w * 0.96) / SW, w / (width * 0.9)));
-                camera.aspect = w / seen;
-                camera.position.set(0, 0, seen / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
-                if (edge) camera.setViewOffset(w, seen, 0, -lift, w, h);
+                // the camera sees the whole canvas at k px per unit (at the device's depth), lowered or raised so the device
+                // sits in the window's middle. Not a view offset: CSS3DRenderer stretches the screens by one that isn't uniform
+                camera.aspect = w / h;
+                camera.position.set(0, (lift + seen / 2 - h / 2) / k, h / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
                 camera.updateProjectionMatrix();
                 // the next colours either side: at the view's edges, cut off by them (half of each showing at most, clear
                 // of the device); none without room for a good part of them (phones)
