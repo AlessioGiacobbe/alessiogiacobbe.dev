@@ -1145,8 +1145,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     group.position.set(rel * spacing * width * zoom + (pose?.x ?? 0), bob * zoom - (1 - arrive) * 3 + (pose?.y ?? 0),
                         -Math.abs(r) * lerp(lerp(1.6, 0.9, small), 0.2, peek) + focus * small * 0.5 + (pose?.z ?? 0));
                     group.scale.setScalar(size);
-                    // the shadow halo follows it and its height (shut or open), a little below it
-                    halo.position.set(group.position.x + 0.04, group.position.y - 0.12, group.position.z - 0.7);
+                    // the shadow halo follows it and its height (shut or open), a little below it; and further back as it turns,
+                    // past the side that turns away (or that side goes through it, the shadow drawn over it)
+                    halo.position.set(group.position.x + 0.04, group.position.y - 0.12,
+                        group.position.z - 0.7 - Math.abs(Math.sin(group.rotation.y)) * (width / 2) * size);
                     halo.scale.set(width / 0.6 * 1.02, lerp(shutHeight, openHeight, u) / 0.6 * 1.02, 1).multiplyScalar(size);
                     halo.material.opacity = arrive * 0.32;
                 };
