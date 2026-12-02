@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useTranslation from '../i18n';
-import { FiMail, FiFileText, FiGithub, FiPower, FiChevronLeft, FiFolder, FiBriefcase, FiLayers, FiZap, FiAtSign, FiGlobe, FiDroplet, FiUpload, FiMessageSquare } from 'react-icons/fi';
+import { FiMail, FiFileText, FiGithub, FiLinkedin, FiPower, FiChevronLeft, FiFolder, FiBriefcase, FiLayers, FiZap, FiAtSign, FiGlobe, FiDroplet, FiUpload, FiMessageSquare } from 'react-icons/fi';
 import Handheld from '../components/Handheld';
 import SpeechBubble from '../components/SpeechBubble';
 import ProjectsSection from '../components/ProjectsSection';
@@ -15,6 +15,7 @@ const ChatSection = lazy(() => import('../components/ChatSection'));
 
 const EMAIL = 'giacobbealessio@gmail.com';
 const GITHUB = 'https://github.com/AlessioGiacobbe';
+const LINKEDIN = 'https://www.linkedin.com/in/giacobbe-alessio';
 const CV = '/Alessio Giacobbe CV.pdf';
 
 // A screen is laid out at 320x240 (a handheld's 4:3, DS-menu style); Handheld adopts the outer div into the 3D model
@@ -86,10 +87,11 @@ function Contacts({ t }) {
                 <p className="text-xs font-bold text-muted">{t('contact_lead')}</p>
                 <a href={`mailto:${EMAIL}`} className="mt-0.5 block text-[0.9375rem] font-black text-[var(--ds-ink)] [overflow-wrap:anywhere] hover:underline">{EMAIL}</a>
             </div>
-            <div className="settle grid grid-cols-3 gap-2" style={{ '--i': 2 }}>
+            <div className="settle grid grid-cols-4 gap-2" style={{ '--i': 2 }}>
                 <a href={`mailto:${EMAIL}`} className="ds-panel ds-tile"><FiMail size={18} />{t('email_me')}</a>
                 <a href={CV} download className="ds-panel ds-tile"><FiFileText size={18} />CV</a>
                 <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiGithub size={18} />GitHub</a>
+                <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiLinkedin size={18} />LinkedIn</a>
             </div>
             <p className="settle text-center text-[0.6875rem] font-semibold text-muted" style={{ '--i': 3 }}>
                 {t('footer_developed_by')} · <a href="https://github.com/AlessioGiacobbe/alessiogiacobbe.dev" className="underline">{t('source')}</a>
