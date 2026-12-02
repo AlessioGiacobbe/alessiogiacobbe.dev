@@ -2,7 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iOS Safari draws a page under its bars only if it's scrolled and nothing fixed touches its top or bottom from the
+         first paint: there the scene's layers are absolute, 120px (Handheld's LIFT) taller than the screen (globals.css) -->
+    <script>
+      if (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))) {
+        const html = document.documentElement;
+        const tall = () => html.style.setProperty('--edge-h', `${120 + (innerWidth < innerHeight ? Math.max : Math.min)(screen.width, screen.height)}px`);
+        html.classList.add('edge');
+        tall();
+        addEventListener('resize', tall);
+      }
+    </script>
     <title>Alessio Giacobbe</title>
     <link rel="shortcut icon" href="/favicon.ico" />
     <!-- the console's model, fetched by Handheld once three.js is in: it starts with the page instead -->

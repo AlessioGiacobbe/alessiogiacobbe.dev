@@ -93,6 +93,9 @@ also draws the device as depth only (`ghost`), so a card can go behind it or int
   `browsing` ("Browse consoles" in the themes view): the lid shuts, the row shrinks (`SMALL`) and spreads in (`BROWSE`) as a carousel with each name
   under its console (DOM tags placed by the tick). Drag, swipe, wheel or d-pad move it (`onCentre`); a tap (or Enter) picks: that one zooms in and
   opens, the others shrink away. Esc cancels.
+  Outside the carousel (open, menu views, not the work view) the next colours either side wait shut beside the open one (`peek`), sized to
+  the room there (`peekSize`, up to `PEEK`; none on phones); the row closes into a ring for them, so the last colour sits left of the first.
+  Pointed at, one grows a little and shows its name; a click picks it (`onPickShell`) without shutting the lid.
   The springs are `spring(x, v, goal, k, c)` in the tick: tune `k` (stiffness) and `c` (damping) there.
 
 Screens are laid out at 320x240 CSS px (sizes in `styles/globals.css` and the components are "screen pixels").
@@ -106,6 +109,11 @@ and undoes a step that didn't help (a capped rate).
 The DOM can't be occluded by WebGL, so the screens fade out (and go `inert`) before the lid moves.
 Until the scene draws its first frame (`onReady`), the page shows a "Powering on" chip (`loading`).
 Without WebGL (`onFail`) the two screens stay in the page, stacked flat.
+Framing: the open device fits the height and its screen the width, and a narrow view still shows all of its width (phones).
+iOS Safari (`edge`: index.html's inline script sets the class and `--edge-h` before the first paint) draws a page under its bars only if
+it's scrolled and nothing in it reaches above its top (the grid and the grain overhang: the body clips them there) or, from the first paint,
+is fixed against its top or bottom edge. So there the scene's layers (`.scene`) are absolute, `LIFT` (120px) taller than the screen, the page
+is held scrolled by `LIFT` (overflow hidden: the user can't scroll it), and the camera frames the window's part of the canvas (`setViewOffset`).
 
 ### The model
 
