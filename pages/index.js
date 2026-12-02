@@ -186,6 +186,8 @@ export default function Home() {
         setBrowsing(false);
         try { localStorage.setItem('ds-shell', SHELL_NAMES[i]); } catch {}
     }, []);
+    // a console beside it tapped: the carousel (Handheld starts it at that one)
+    const browseShells = useCallback(() => setBrowsing(true), []);
 
     useEffect(() => {
         // the keyboard plays the buttons too: arrows are the d-pad, Enter is A, Esc is B
@@ -228,7 +230,7 @@ export default function Home() {
 
             {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
                 cards={cards} card={card} backdrop={backdrop}
-                onToggle={toggle} onButton={button} onPickShell={pickShell}
+                onToggle={toggle} onButton={button} onPickShell={pickShell} onBrowse={browseShells}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
             {/* while three.js and the model load: where the console will be, it's powering on (clear of the window's top and
