@@ -114,7 +114,7 @@ Framing: the open device fits the height and its screen the width, and a narrow 
 iOS Safari (`edge`: index.html's inline script sets the class and `--edge-h` before the first paint) draws a page under its bars only if
 it's scrolled and nothing in it reaches above its top (the grid and the grain overhang: the body clips them there) or, from the first paint,
 is fixed against its top or bottom edge. So there the scene's layers (`.scene`) are absolute, `LIFT` (120px) taller than the screen, the page
-is held scrolled by `LIFT` (overflow hidden: the user can't scroll it), and the camera frames the window's part of the canvas (`setViewOffset`).
+is held scrolled by `LIFT` (overflow hidden: the user can't scroll it), and the camera, which sees the whole canvas, is moved so the device sits in the window's middle (not `setViewOffset`: CSS3DRenderer stretches the screens by a view offset that isn't uniform).
 
 ### The model
 
