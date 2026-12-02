@@ -3,6 +3,7 @@ import { BACKDROP_FRAGMENT, BACKDROP_VERTEX, backdropValues } from './backdrop';
 
 // The handheld is a real model (public/ds.glb, exported from Blender by scripts/export_ds.py) in a three.js scene.
 // On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch or (shut) any click toggle it.
+// The pointer near the switch turns that side out, so it can be slid. Start and Select are taken off the model.
 // It floats: it bobs, and a press anywhere on it (or on the page, below) knocks it back a little on a spring.
 // Its buttons work both ways: a click on one calls onButton(name, direction), and a `ds-press` window event
 // ({ detail: { name, dir } }) moves one, so the page can show the press behind any action.
@@ -23,7 +24,7 @@ const END = 1.15;                   // seconds from shut to open and lit; closin
 const ON = 0.85;                    // point of that where the screens' content appears
 const UI = 320;                     // the screens' DOM is laid out at 320x240 and zoomed to the screen's size
 const SW = 1.684, SH = SW * 0.75;   // the 4:3 area used inside each screen recess (model units)
-const PRESSABLE = ['dpad', 'btn_a', 'btn_b', 'btn_x', 'btn_y', 'btn_start', 'btn_select'];
+const PRESSABLE = ['dpad', 'btn_a', 'btn_b', 'btn_x', 'btn_y'];
 const FAR = 2.2;                    // the row's spacing, in device widths, when only the front one shows
 const BROWSE = 1.2, SMALL = 0.5;    // browsing: the spacing, and the consoles' size
 const PEEK = 0.42, GAP = 0.1;       // the colours either side of the open one, shut: their size, the least gap (device widths)
@@ -468,6 +469,35 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 g.setAttribute('normal', new THREE.BufferAttribute(to, 3));
                 g.setAttribute('uv', uv);
             });
+            // no Start or Select: the two buttons go, and so does their printing on the base (the labels beside them)
+            for (const name of ['btn_start', 'btn_select']) model.getObjectByName(name).removeFromParent();
+            for (const o of model.getObjectByName('base').children) {
+                if (!o.isMesh || o.material.name !== 'button_text') continue;
+                const g = o.geometry, at = g.getAttribute('position'), keep = [];
+                for (let i = 0; i < g.index.count; i += 3) {
+                    const [a, b, c] = [0, 1, 2].map(k => g.index.getX(i + k));
+                    const x = (at.getX(a) + at.getX(b) + at.getX(c)) / 3, z = (at.getZ(a) + at.getZ(b) + at.getZ(c)) / 3;
+                    if (!(x > 1.15 && x < 1.45 && z > 0.45 && z < 0.72)) keep.push(a, b, c);
+                }
+                g.setIndex(keep);
+            }
+            // the occlusion was baked with them there: their patch of texels is painted over, blended in from its edges,
+            // in both channels (lid open, lid shut)
+            if (aoMap?.image) {
+                const ao = document.createElement('canvas'), [x0, y0, w, h] = [16, 457, 20, 22];
+                ao.width = aoMap.image.width;
+                ao.height = aoMap.image.height;
+                const g = ao.getContext('2d', { willReadFrequently: true });
+                g.drawImage(aoMap.image, 0, 0);
+                const patch = g.getImageData(x0, y0, w, h), d = patch.data, at = (x, y, c) => d[(y * w + x) * 4 + c];
+                for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) for (const c of [0, 1, 2]) {
+                    const u = x / (w - 1), v = y / (h - 1);
+                    d[(y * w + x) * 4 + c] = ((1 - u) * at(0, y, c) + u * at(w - 1, y, c) + (1 - v) * at(x, 0, c) + v * at(x, h - 1, c)) / 2;
+                }
+                g.putImageData(patch, x0, y0);
+                aoMap.image = ao;
+                aoMap.needsUpdate = true;
+            }
             // copies made before the screens are attached: the row of consoles, and the depth-only one for the top layer
             const twinModels = live.current.shells.map(() => model.clone(true));
             const ghost = model.clone(true);
@@ -843,6 +873,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     startAt = nearest(other, offset);
                     return live.current.onBrowse?.(other);
                 }
+                if (onSwitch && live.current.open) {
+                    press(power);
+                    return live.current.onToggle?.();
+                }
                 const hit = raycaster.intersectObjects([...pressable, ...toggles], true)[0];
                 if (!hit) {
                     const body = raycaster.intersectObject(model, true)[0];
@@ -924,6 +958,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             let zoom = 1, zoomVel = 0, browseGoal = offset, startAt = null, wasBrowsing = false, reported = -1, crowd = 0, crowdVel = 0;
             // the colours either side, outside the carousel: how far in (`peek`), the one pointed at
             let peek = 0, peekVel = 0, peekHover = -1;
+            // the pointer near the power switch (on the right side): how far the console has turned it out
+            // (and it's under the pointer, give or take: the slider itself is a small target)
+            let reach = 0, reachVel = 0, switchPx = Infinity, onSwitch = false;
+            const switchAt = new THREE.Vector3();
             // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
             // towards `side`, `attend` leans it towards a card held near
             let phase = null, swapSide = 1, bow = 0, bowVel = 0, attend = 0, attendVel = 0, attendSide = 1, dealt = 0;
@@ -1091,11 +1129,20 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     halo.scale.set(width / 0.6 * 1.02, lerp(shutHeight, openHeight, u) / 0.6 * 1.02, 1).multiplyScalar(size);
                     halo.material.opacity = arrive * 0.32;
                 };
+                // the pointer coming near the power switch turns the console's right side out, so the switch can be slid
+                // (further away before it turns back)
+                switchPx = Infinity;
+                if (fine && pointer.inside && !grab && !hovered && !browse && !phase && spin === 1) {
+                    power.getWorldPosition(switchAt).project(camera);
+                    switchPx = Math.hypot(((switchAt.x - ndc.x) * viewW) / 2, ((switchAt.y - ndc.y) * viewH) / 2);
+                }
+                const nearSwitch = switchPx < (reach > 0.5 ? 200 : 120);
+                if (motion) [reach, reachVel] = spring(reach, reachVel, nearSwitch ? 1 : 0, 60, 11);
                 // the front one: knocked about, leaning towards a card held near, tipping its back edge to the card on a swap
                 place(device, shadow, current, unfold, {
                     x: kick.p.x, y: kick.p.y - bow * 0.35, z: kick.p.z + attend * 0.12,
                     rx: kick.r.x + bow * 0.42 + attend * 0.05,
-                    ry: kick.r.y + bow * swapSide * 0.32 + attend * attendSide * 0.2,
+                    ry: kick.r.y + bow * swapSide * 0.32 + attend * attendSide * 0.2 - reach * 0.75,
                     rz: kick.r.z - bow * swapSide * 0.18 - attend * attendSide * 0.1,
                 });
                 twins.forEach((t, i) => {
@@ -1172,6 +1219,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 raycaster.setFromCamera(ndc, camera);
                 hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
                 peekHover = fine && !grab && !hovered && pointer.inside && peek > 0.5 ? twinUnder() : -1;
+                onSwitch = reach > 0.5 && switchPx < 45;
                 const aimed = grab && raycaster.ray.intersectPlane(dragPlane, at);
                 const deviceHalf = (lerp(shutHeight, openHeight, unfold) / 2) * zoom;
                 near = 0;
@@ -1261,25 +1309,34 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     if (c.group.parent !== layer) layer.add(c.group, c.shadow);
                     ink ||= over;
                 }
-                const wantCursor = swipe || grab ? 'grabbing' : browse || hovered ? 'grab' : peekHover >= 0 ? 'pointer' : '';
+                const wantCursor = swipe || grab ? 'grabbing' : browse || hovered ? 'grab' : peekHover >= 0 || onSwitch ? 'pointer' : '';
                 if (wantCursor !== cursor) el.style.cursor = cursor = wantCursor;
 
                 // the head drops in every time the screen boots, then watches the pointer
                 if (boot === 0) { drop = motion ? 3 : 0; fall = 0; }
                 else if (motion) { fall = (fall - drop * 0.015) * 0.86; drop += fall; }
                 const talk = motion && talking;
+                // in the chat, half its size in the bottom left corner (the page keeps that strip, 60 of 320 px, clear),
+                // turned to face the camera there (off the middle, the perspective would show it from the side)
+                cornered += ((live.current.chatting ? 1 : 0) - cornered) * (motion ? Math.min(1, dt * 7) : 1);
+                rig.scale.setScalar(1 - cornered * 0.5);
+                rig.position.set(cornered * -2.7, cornered * -1.7, 0);
+                rig.rotation.set(-Math.atan2(-rig.position.y, topCam.position.z), Math.atan2(-rig.position.x, topCam.position.z), 0);
+                // it watches the pointer from where it is on the page: as far from the middle of the top screen as it stepped
+                switchAt.set(0, 0, 0);
+                topGlass.localToWorld(switchAt).project(camera);
+                const fromX = switchAt.x, fromY = switchAt.y, topHalf = topCam.position.z * Math.tan((topCam.fov * Math.PI) / 360);
+                switchAt.set((rig.position.x / (topHalf * topCam.aspect)) * (SW / 2), (rig.position.y / topHalf) * (SH / 2), 0);
+                topGlass.localToWorld(switchAt).project(camera);
+                const lookX = ndc.x - (switchAt.x - fromX), lookY = ndc.y - (switchAt.y - fromY);
                 const watching = fine && pointer.inside;
-                const yaw = (watching ? ndc.x * 0.35 : 0) + (motion ? Math.sin(now / 1700) * 0.08 : 0);
-                const pitch = (watching ? 0.1 + (1 - ndc.y) * 0.12 : 0.08) + (motion ? Math.sin(now / 2300) * 0.04 : 0) + (talk ? Math.sin(now / 140) * 0.03 : 0);
+                const yaw = (watching ? lookX * 0.35 : 0) + (motion ? Math.sin(now / 1700) * 0.08 : 0);
+                const pitch = (watching ? 0.1 + (1 - lookY) * 0.12 : 0.08) + (motion ? Math.sin(now / 2300) * 0.04 : 0) + (talk ? Math.sin(now / 140) * 0.03 : 0);
                 head.rotation.y += (yaw - head.rotation.y) * 0.08;
                 head.rotation.x += (pitch - head.rotation.x) * 0.08;
                 head.rotation.z = motion ? Math.sin(now / 2900) * 0.04 : 0;
                 pivot.position.y = 0.55 + (motion ? Math.sin(now / 1100) * 0.05 : 0) + drop;
                 headShadow.material.opacity = Math.max(0, 1 - Math.abs(drop) * 0.6);
-                // in the chat, half its size in the bottom left corner (the page keeps that strip, 60 of 320 px, clear)
-                cornered += ((live.current.chatting ? 1 : 0) - cornered) * (motion ? Math.min(1, dt * 7) : 1);
-                rig.scale.setScalar(1 - cornered * 0.5);
-                rig.position.set(cornered * -2.7, cornered * -1.7, 0);
                 const mouth = talk ? (0.5 + 0.5 * Math.sin(now / 60)) * 0.07 : 0;
                 if (mouth !== jaw) { jaw = mouth; setJaw(mouth); }
 

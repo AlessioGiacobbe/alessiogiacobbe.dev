@@ -138,8 +138,8 @@ export default function Home() {
         if (name === 'btn_b') setView('menu');
         if (name === 'btn_a' && bottom.current.contains(document.activeElement)) document.activeElement.click();
         if (name === 'dpad') step(dir === 'up' || dir === 'left' ? -1 : 1);
-        if (name === 'btn_start') setView('menu');
-        if (name === 'btn_select') setView('themes');
+        if (name === 'btn_x') setView('menu');
+        if (name === 'btn_y') setView('themes');
     }, [step]);
 
     // the favourite colour and the console's colour are remembered on this device
@@ -315,9 +315,9 @@ export default function Home() {
                             <button type="button" onClick={() => { press('btn_a'); setCard(-1); }} className="ds-btn pixel"><FiUpload size={11} strokeWidth={2.5} />{t('eject')}</button>
                         </span>
                         {/* a link to the other locale's page, switched in place (a modified click still opens it) */}
-                        <a href={lang === 'it' ? '/' : '/it'} onClick={e => { press('btn_start'); if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); switchTo(lang === 'it' ? 'en' : 'it'); }}
+                        <a href={lang === 'it' ? '/' : '/it'} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); switchTo(lang === 'it' ? 'en' : 'it'); }}
                             className="ds-btn pixel min-w-[38px] uppercase" aria-label={lang === 'it' ? 'English' : 'Italiano'}><FiGlobe size={11} strokeWidth={2.5} />{lang === 'it' ? 'en' : 'it'}</a>
-                        <button type="button" onClick={() => { press('btn_select'); setView('themes'); }} className="ds-btn" aria-label={t('tabs.themes')}><FiDroplet size={12} strokeWidth={2.5} /></button>
+                        <button type="button" onClick={() => { press('btn_y'); setView('themes'); }} className="ds-btn" aria-label={t('tabs.themes')}><FiDroplet size={12} strokeWidth={2.5} /></button>
                         <span className="flex-1" />
                         <a href={CV} download onClick={() => press('btn_x')} className="ds-btn pixel" aria-label={t('download_cv')}><FiFileText size={11} strokeWidth={2.5} />CV</a>
                         {!noGL && <button type="button" onClick={toggle} className="ds-btn" aria-label={t('power')}><FiPower size={12} strokeWidth={3} /></button>}
