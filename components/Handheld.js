@@ -6,10 +6,11 @@ import { BACKDROP_FRAGMENT, BACKDROP_VERTEX, backdropValues } from './backdrop';
 // It floats: it bobs, and a press anywhere on it (or on the page, below) knocks it back a little on a spring.
 // Its buttons work both ways: a click on one calls onButton(name, direction), and a `ds-press` window event
 // ({ detail: { name, dir } }) moves one, so the page can show the press behind any action.
-// The other console colours (`shells`, named by `shellNames`) only show while `browsing`: the lid shuts and the row
-// comes in as a carousel of small shut consoles, each labelled, moved by a drag, a swipe, the wheel or the d-pad
+// The other console colours (`shells`, named by `shellNames`) are a ring. While `browsing` the lid shuts and it comes
+// in as a carousel of small shut consoles, each labelled, moved by a drag, a swipe, the wheel or the d-pad
 // (onCentre(i) reports the one in the middle); a tap on one picks it, onPickShell(i): the page's new `shellIndex`
-// zooms back in and opens, and the others shrink away.
+// zooms back in and opens, and the others shrink away. Otherwise the next ones either side wait at the view's edges,
+// shut; a tap on one asks for the carousel (onBrowse(i)), which starts there.
 // `cards` are game cards, floating beside the console while `working` (the work view), always turned to the camera.
 // Drag one over the console and let go, and it asks for it (onInsert(i)); `card` is the one inside. Swapping, the lid
 // shuts, the console tips its back edge towards the card, the old one pops out and the new one clicks into Slot-1,
@@ -25,7 +26,7 @@ const SW = 1.684, SH = SW * 0.75;   // the 4:3 area used inside each screen rece
 const PRESSABLE = ['dpad', 'btn_a', 'btn_b', 'btn_x', 'btn_y', 'btn_start', 'btn_select'];
 const FAR = 2.2;                    // the row's spacing, in device widths, when only the front one shows
 const BROWSE = 1.2, SMALL = 0.5;    // browsing: the spacing, and the consoles' size
-const PEEK = 0.42, GAP = 0.1;       // the colours either side of the open one, shut: their largest size, the gap (device widths)
+const PEEK = 0.42, GAP = 0.1;       // the colours either side of the open one, shut: their size, the least gap (device widths)
 // iOS Safari keeps fixed elements out of the strips under its bars; content scrolled under them shows. So there (`edge`,
 // set by index.html) the scene is taller than the window and absolute, and the page is kept scrolled by LIFT (the
 // user can't scroll it: overflow hidden). index.html's script and globals.css have the same 120px
@@ -308,11 +309,11 @@ function buildHead(THREE, data, texture) {
 }
 
 export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop, chatting,
-    onToggle, onButton, onPickShell, onCentre, onInsert, onReady, onFail }) {
+    onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onReady, onFail }) {
     const mount = useRef(null);
     const labels = useRef(null);
     const live = useRef({});
-    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onCentre, onInsert };
+    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert };
 
     useEffect(() => {
         const el = mount.current, topEl = top.current, bottomEl = bottom.current;
@@ -503,7 +504,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const onPress = e => {
                 const { name, dir } = e.detail;
                 if (live.current.browsing) {
-                    if (name === 'dpad') browseGoal = clamp(Math.round(browseGoal) + (dir === 'left' || dir === 'up' ? -1 : 1), twins.length - 1);
+                    if (name === 'dpad') browseGoal = Math.round(browseGoal) + (dir === 'left' || dir === 'up' ? -1 : 1);
                     return;
                 }
                 const o = node(name);
@@ -713,7 +714,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
 
             // viewW x viewH: the canvas; the camera frames the window's part of it (edge: `lift` px down, `seen` px tall)
-            let viewW = 1, viewH = 1, lift = 0, unitPx = 1, peekSize = PEEK, beside = 1, besideRoom = false;
+            let viewW = 1, viewH = 1, lift = 0, unitPx = 1, beside = 1, besideRoom = false;
             const resize = () => {
                 if (edge) {
                     scrollTo(0, LIFT);
@@ -727,12 +728,11 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 camera.position.set(0, 0, seen / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
                 if (edge) camera.setViewOffset(w, seen, 0, -lift, w, h);
                 camera.updateProjectionMatrix();
-                // the next colours either side: in the room beside the device (a gap, their size grown when pointed at, a
-                // margin), smaller if it's tight, none if it's too tight (phones)
-                const D = width * k, free = w / 2 - D / 2;
-                peekSize = Math.min(PEEK, (free - GAP * D - 24) / (1.12 * D));
-                beside = 0.5 + GAP + peekSize / 2;
-                besideRoom = peekSize > 0.22;
+                // the next colours either side: at the view's edges, cut off by them (half of each showing at most, clear
+                // of the device); none without room for a good part of them (phones)
+                const D = width * k, peekW = PEEK * D, showing = Math.min(0.5 * peekW, w / 2 - D / 2 - GAP * D);
+                beside = (w / 2 + peekW / 2 - showing) / D;
+                besideRoom = showing > Math.max(40, 0.25 * peekW);
                 for (const r of [gl, css, pen]) r.setSize(w, h);
                 // the backdrop's pixels: about 240 rows to the view, whatever its size
                 const rows = 240, cols = Math.round((rows * w) / h);
@@ -766,8 +766,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             // browsing: a drag in progress (`swipe`), the last wheel event
             let swipe = null, lastWheel = -1e9;
             const slotPx = () => spacing * width * zoom * unitPx;
-            // past either end the row follows the hand at a third, then springs back
-            const stretch = x => { const last = twins.length - 1; return x < 0 ? x / 3 : x > last ? last + (x - last) / 3 : x; };
+            // the ring: a slot's place relative to the middle, the nearest way round; the slot of colour i nearest to x
+            const around = d => d - twins.length * Math.round(d / twins.length);
+            const nearest = (i, x) => x + around(i - x);
+            const colourAt = x => ((Math.round(x) % twins.length) + twins.length) % twins.length;
             const cardUnder = () => {
                 const hit = raycaster.intersectObjects(cards.filter(c => c.state === 'home').map(c => c.group), true)[0];
                 let o = hit?.object;
@@ -781,7 +783,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     const t = performance.now(), step = (swipe.lastX - e.clientX) / slotPx();
                     vel = lerp(vel, step / Math.max(0.008, (t - swipe.lastT) / 1000), 0.5);
                     swipe.raw += step;
-                    offset = stretch(swipe.raw);
+                    offset = swipe.raw;
                     swipe.moved = Math.max(swipe.moved, Math.abs(e.clientX - swipe.x));
                     swipe.lastX = e.clientX;
                     swipe.lastT = t;
@@ -832,9 +834,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     return;
                 }
                 if (e.target !== gl.domElement) return;
-                // a console beside it: its colour, on the fly
+                // a console beside it: the carousel, starting there
                 const other = peek > 0.5 ? twinUnder() : -1;
-                if (other >= 0) return live.current.onPickShell?.(other);
+                if (other >= 0) {
+                    startAt = nearest(other, offset);
+                    return live.current.onBrowse?.(other);
+                }
                 const hit = raycaster.intersectObjects([...pressable, ...toggles], true)[0];
                 if (!hit) {
                     const body = raycaster.intersectObject(model, true)[0];
@@ -858,7 +863,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     swipe = null;
                     // a tap picks the console under it; a drag lets go with its speed and settles on the nearest
                     if (done.moved < 8 && done.at >= 0) live.current.onPickShell?.(done.at);
-                    else browseGoal = clamp(Math.round(offset + vel * 0.25), twins.length - 1);
+                    else browseGoal = Math.round(offset + vel * 0.25);
                     return;
                 }
                 if (!grab) return;
@@ -877,14 +882,14 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 e.preventDefault();
                 const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
                 if (e.deltaMode === 1 || Math.abs(d) >= 60) {
-                    browseGoal = clamp(Math.round(browseGoal) + Math.sign(d), twins.length - 1);
+                    browseGoal = Math.round(browseGoal) + Math.sign(d);
                     lastWheel = -1e9;
                     return;
                 }
-                offset = stretch(offset + d / slotPx());
+                offset += d / slotPx();
                 vel = 0;
                 lastWheel = performance.now();
-                browseGoal = clamp(Math.round(offset), twins.length - 1);
+                browseGoal = Math.round(offset);
             };
             const onClick = e => {
                 if (!swallow) return;
@@ -908,10 +913,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             let inked = true;   // the top layer has something on it (a card over a screen); without, it's cleared once and left
             let hidAt = -Infinity;
             const panes = [node('screen_bottom'), node('screen_top')], lit = [[0, 0, 0, 0], [0, 0, 0, 0]];
-            // the row: `offset` springs to the chosen console; the front one keeps its colour until it has left the view
+            // the ring: `offset` (a slot, unbounded) springs to the chosen console the short way round; the front one keeps
+            // its colour until it has left the view
             let offset = live.current.shellIndex, vel = 0, current = -1, spacing = FAR, spacingVel = 0;
-            // browsing: the row's size (1 full, SMALL in the carousel), where it settles, the one reported in the middle
-            let zoom = 1, zoomVel = 0, browseGoal = offset, wasBrowsing = false, reported = -1, crowd = 0, crowdVel = 0;
+            // browsing: the row's size (1 full, SMALL in the carousel), where it settles (and where the next one starts,
+            // if asked for from beside the console), the one reported in the middle
+            let zoom = 1, zoomVel = 0, browseGoal = offset, startAt = null, wasBrowsing = false, reported = -1, crowd = 0, crowdVel = 0;
             // the colours either side, outside the carousel: how far in (`peek`), the one pointed at
             let peek = 0, peekVel = 0, peekHover = -1;
             // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
@@ -978,21 +985,25 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 spin = Math.min(1, spin + dt / SPIN);
                 const target = live.current.shellIndex, browse = live.current.browsing;
                 if (spin < 1) { offset = browseGoal = target; vel = 0; if (current !== target) wear(target); }
-                // browsing starts at the console in front; the row follows the hand, then settles on one
-                if (browse && !wasBrowsing) browseGoal = target;
+                // browsing starts at the console in front (or, once the lid is shut, the one tapped beside it); the row
+                // follows the hand, then settles on one
+                if (browse && !wasBrowsing) browseGoal = nearest(target, offset);
+                if (browse && startAt !== null && s === 0) { browseGoal = startAt; startAt = null; }
+                if (!browse && wasBrowsing) startAt = null;
                 wasBrowsing = browse;
+                const home = nearest(target, offset);
                 if (browse) {
                     if (!swipe && now - lastWheel > 160) [offset, vel] = motion ? spring(offset, vel, browseGoal, 60, 11) : [browseGoal, 0];
-                    const centred = clamp(Math.round(offset), twins.length - 1);
+                    const centred = colourAt(offset);
                     if (centred !== reported) { reported = centred; live.current.onCentre?.(centred); }
                 } else {
                     reported = -1;
-                    [offset, vel] = motion ? spring(offset, vel, target, 70, 11) : [target, 0];
+                    [offset, vel] = motion ? spring(offset, vel, home, 70, 11) : [home, 0];
                 }
                 // the row shrinks once the lid is shut, and grows back (the picked one in front) before it opens
                 const zoomGoal = browse && s === 0 ? SMALL : 1;
                 [zoom, zoomVel] = motion ? spring(zoom, zoomVel, zoomGoal, 70, 10) : [zoomGoal, 0];
-                const switching = current !== target || browse || zoom < 0.97 || Math.abs(offset - target) > 0.02;
+                const switching = current !== target || browse || zoom < 0.97 || Math.abs(offset - home) > 0.02;
 
                 // another card: the page's `card` changed (a drop here, or a tap on the list)
                 if (live.current.card !== lastCard) wanted = lastCard = live.current.card;
@@ -1060,10 +1071,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 // each console at its place in the row: further ones set back and turned towards the middle, all leaning
                 // into the slide; all floating, each in its own time (the open one less, so its screens stay readable)
                 const place = (group, halo, slot, u, pose) => {
-                    const rel = slot - offset, r = clamp(Math.abs(rel)) * Math.sign(rel), focus = 1 - clamp(Math.abs(rel));
+                    const rel = around(slot - offset), r = clamp(Math.abs(rel)) * Math.sign(rel), focus = 1 - clamp(Math.abs(rel));
                     const side = clamp(Math.abs(rel)) * peek;   // beside the open one: smaller, set back and turned less
                     // in the carousel, the middle one a little bigger
-                    const size = scale * zoom * (1 + 0.2 * focus * small) * lerp(1, peekSize, side);
+                    const size = scale * zoom * (1 + 0.2 * focus * small) * lerp(1, PEEK, side);
                     const float = motion ? arrive : 0, calm = 1 - 0.6 * u;
                     const bob = Math.sin(now / 1300 + slot * 1.7) * 0.05 * float;
                     const sway = Math.sin(now / 2100 + slot) * 0.02 * float * calm, nod = Math.sin(now / 1700 + slot * 0.7) * 0.015 * float * calm;
@@ -1085,14 +1096,13 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     rz: kick.r.z - bow * swapSide * 0.18 - attend * attendSide * 0.1,
                 });
                 twins.forEach((t, i) => {
-                    // in the carousel, all of them; otherwise the next ones either side, a little bigger when pointed at.
-                    // Those the row closes into a ring (the last colour beside the first) show only that way
-                    const n = twins.length, far = i - offset, slot = peek > 0.01 ? far > n / 2 ? i - n : far < -n / 2 ? i + n : i : i;
+                    // in the carousel, all of them; otherwise the next ones either side, pointed at a little bigger and further in
+                    const rel = around(i - offset);
                     t.lift += ((i === peekHover ? 1 : 0) - t.lift) * (motion ? Math.min(1, dt * 12) : 1);
-                    const shown = Math.max(slot === i ? clamp(crowd, 1.2) : 0, peek * clamp(2 - Math.abs(slot - offset))) * (1 + 0.12 * t.lift);
+                    const shown = Math.max(clamp(crowd, 1.2), peek * clamp(2 - Math.abs(rel))) * (1 + 0.12 * t.lift);
                     t.group.visible = t.shadow.visible = i !== current && shown > 0.01;
                     t.twin.position.copy(shutCentre).negate();
-                    place(t.group, t.shadow, slot, 0);
+                    place(t.group, t.shadow, i, 0, { x: -Math.sign(rel) * t.lift * peek * 0.06 * width });
                     t.group.scale.multiplyScalar(shown);
                     t.shadow.scale.multiplyScalar(shown);
                 });
@@ -1100,11 +1110,11 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 const tags = labels.current?.children ?? [];
                 for (let i = 0; i < tags.length; i++) {
                     const g = i === current ? device : twins[i]?.group;
-                    const show = !g ? 0 : browse && small > 0.5 ? clamp((small - 0.5) * 2) * clamp(crowd) : i !== current ? twins[i].lift * peek : 0;
+                    const show = g && browse && small > 0.5 ? clamp((small - 0.5) * 2) * clamp(crowd) : 0;
                     tags[i].style.opacity = show.toFixed(3);
                     if (!show) continue;
                     tmp.copy(g.position).setY(g.position.y - (shutHeight / 2) * g.scale.x - 0.12).project(camera);
-                    const focus = 1 - clamp(Math.abs(i - offset));
+                    const focus = 1 - clamp(Math.abs(around(i - offset)));
                     tags[i].style.transform = `translate(${((tmp.x + 1) / 2) * viewW}px, ${((1 - tmp.y) / 2) * viewH}px) translate(-50%, 0) scale(${1 + 0.15 * focus})`;
                     tags[i].classList.toggle('is-centred', focus > 0.5);
                 }

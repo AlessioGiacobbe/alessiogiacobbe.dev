@@ -89,13 +89,14 @@ also draws the device as depth only (`ghost`), so a card can go behind it or int
   "Lontra Gentile"), saved as `ds-chat-nick`; edited only here, checked with `cleanNick` and the word list (`rude`). protocol.js is
   imported dynamically by the page, so it stays out of the first load. The sender's country comes from Cloudflare (`cf.country`, set by
   `handleChat`), never from the page; messages show it as a flag.
-- Console colour: `SHELLS` (`body`, `button`, `text`). Handheld clones the model once per shell into a row of shut consoles; they only show while
-  `browsing` ("Browse consoles" in the themes view): the lid shuts, the row shrinks (`SMALL`) and spreads in (`BROWSE`) as a carousel with each name
-  under its console (DOM tags placed by the tick). Drag, swipe, wheel or d-pad move it (`onCentre`); a tap (or Enter) picks: that one zooms in and
-  opens, the others shrink away. Esc cancels.
-  Outside the carousel (open, menu views, not the work view) the next colours either side wait shut beside the open one (`peek`), sized to
-  the room there (`peekSize`, up to `PEEK`; none on phones); the row closes into a ring for them, so the last colour sits left of the first.
-  Pointed at, one grows a little and shows its name; a click picks it (`onPickShell`) without shutting the lid.
+- Console colour: `SHELLS` (`body`, `button`, `text`). Handheld clones the model once per shell into a ring of shut consoles (`offset` is an
+  unbounded slot, `around`/`nearest` take the short way round: the last colour sits next to the first). While `browsing` ("Browse consoles"
+  in the themes view) the lid shuts, the row shrinks (`SMALL`) and spreads in (`BROWSE`) as a carousel with each name under its console (DOM
+  tags placed by the tick). Drag, swipe, wheel or d-pad move it (`onCentre`); a tap (or Enter) picks: that one zooms in and opens, the
+  others shrink away. Esc cancels.
+  Outside the carousel (open, menu views, not the work view) the next colours either side wait shut at the view's edges, cut off by them
+  (`peek`, `PEEK` of the device's size, at most half showing; none without room, as on phones), no names. Pointed at, one grows a little and
+  comes in; a tap opens the carousel (`onBrowse`), which moves one step to it once the lid is shut.
   The springs are `spring(x, v, goal, k, c)` in the tick: tune `k` (stiffness) and `c` (damping) there.
 
 Screens are laid out at 320x240 CSS px (sizes in `styles/globals.css` and the components are "screen pixels").
