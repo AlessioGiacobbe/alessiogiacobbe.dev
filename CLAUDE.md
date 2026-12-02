@@ -65,7 +65,9 @@ pages/index.js           — `view` (menu / projects / work / chat / stack / the
 ```
 
 Buttons on the page and on the model are one set: the page dispatches `ds-press` (`detail: {name, dir}`) to animate a model button,
-clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (moves between panels), Enter = A, Esc = B; Start = menu, Select = themes.
+clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (moves between panels), Enter = A, Esc = B; on the model X = menu, Y = themes.
+The model has no Start or Select: Handheld removes the two buttons and cuts their labels out of the base's printing on load.
+The pointer near the power switch (the base's right side) turns the console's side out (`reach`), so the switch can be slid.
 
 ### Work as game cards
 
@@ -120,7 +122,7 @@ is held scrolled by `LIFT` (overflow hidden: the user can't scroll it), and the 
 
 `public/ds.glb` (preloaded by `index.html`, fetched alongside three.js) is exported from a purchased DS Lite model (`project_main.blend`, not in the repo) by `scripts/export_ds.py`
 (run it with Blender: command in its docstring; it also bakes the occlusion map with Cycles, about a minute on the GPU). Node names are the contract with Handheld.js: `base`, `lid` (origin on the hinge,
-rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|start|select`, `screen_bottom`, `screen_top`.
+rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|start|select` (start and select removed at load), `screen_bottom`, `screen_top`.
 Materials are rebuilt in Handheld.js by their Blender names (`Material`, `back`, `button`, `button_text`, `screen`, `lights`).
 Leave the model's own markings (labels, lid emblem) as they are.
 
