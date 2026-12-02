@@ -68,6 +68,7 @@ Buttons on the page and on the model are one set: the page dispatches `ds-press`
 clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (moves between panels), Enter = A, Esc = B; on the model X = menu, Y = themes.
 The model has no Start or Select: Handheld removes the two buttons and cuts their labels out of the base's printing on load.
 The pointer near the power switch (the base's right side) turns the console's side out (`reach`), so the switch can be slid.
+The switch's geometry is rebuilt on load after a real DS Lite's (a flat slider, nearly flush, with a small arrow); it slides towards the hinge, within the base's slot (`slide`).
 
 ### Work as game cards
 
