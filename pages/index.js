@@ -106,6 +106,8 @@ export default function Home() {
     const [open, setOpen] = useState(true);
     const [talking, setTalking] = useState(false);
     const [noGL, setNoGL] = useState(false);
+    // without WebGL the screens are a plain page, one that scrolls (on iOS index.html's `edge` holds it still for the scene)
+    useEffect(() => { if (noGL) document.documentElement.classList.remove('edge'); }, [noGL]);
     const [ready, setReady] = useState(false);          // the 3D scene is loaded and drawing
     const [theme, setTheme] = useState(DEFAULT_THEME);
     const [shell, setShell] = useState(DEFAULT_SHELL);
@@ -229,9 +231,10 @@ export default function Home() {
                 onToggle={toggle} onButton={button} onPickShell={pickShell}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
-            {/* while three.js and the model load: where the console will be, it's powering on */}
+            {/* while three.js and the model load: where the console will be, it's powering on (clear of the window's top and
+                bottom: on iOS a fixed element there turns Safari's bars opaque) */}
             {!noGL && (
-                <p role="status" className="pointer-events-none fixed inset-0 grid place-items-center">
+                <p role="status" className="pointer-events-none fixed inset-x-0 top-1/2 flex -translate-y-1/2 justify-center">
                     <span className={`${ready ? 'leave' : 'settle'} pixel rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm text-[#3a4048] shadow-lg`}>
                         {t('loading')}<span aria-hidden="true" className="blink">_</span>
                     </span>
@@ -246,7 +249,8 @@ export default function Home() {
                 </p>
             </div>
 
-            <div className={noGL ? 'relative flex flex-col items-center gap-4 px-4 py-10' : 'invisible fixed'}>
+            {/* the screens' homes; with the scene, out of sight below the window (not against its edge: see the chip above) */}
+            <div className={noGL ? 'relative flex flex-col items-center gap-4 px-4 py-10' : 'invisible fixed top-full'}>
                 <Screen screenRef={top} className={noGL ? 'ds-grid' : ''}>
                     <div className="ds-status pixel">
                         <span className="ds-chip">Alessio</span>
