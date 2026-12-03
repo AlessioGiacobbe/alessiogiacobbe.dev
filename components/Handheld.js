@@ -33,9 +33,10 @@ const PEEK = 0.42, GAP = 0.1;       // the colours either side of the open one, 
 // user can't scroll it: overflow hidden). index.html's script and globals.css have the same 120px
 const LIFT = 120;
 // a game card at the model's scale (33 wide, 35 tall, 3.8 thick, in mm), and Slot-1 in the model's coordinates: the middle
-// of the base's back edge; a card goes in along +z, label down, contacts first
+// of its mouth in the base's back edge; a card goes in along +z, label down, contacts first, and stops with its end
+// SEATED out of it (so it's seen to stop there, not to sink into the console)
 const CARD_W = 1.04, CARD_H = 1.1, CARD_D = 0.11;
-const SLOT = [0, 0.24, -1.234];
+const SLOT = [0, 0.236, -1.204], SEATED = 0.07;
 const CARD_Z = 0.7, DRAG_Z = 1.5, ROOM_Z = -0.7;    // the cards' depth at rest and held, and the room's (their shadows)
 // on its front, the sticker almost all of it, in a recess (a raised rim around it, wider below, where an arrow points the
 // way in); measured off a real card
@@ -743,7 +744,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             // where the cards rest: in two columns beside the open console, or (no room, phones) a hand of cards peeking
             // up from the bottom edge. Sized to the view at their depth; away (other views), out past the view's corner nearest
             // each (its side, for one level with the centre), where they come in from
-            let cardScale = 1, edgeW = 10, edgeH = 10, placed = false;
+            let cardScale = 1, edgeW = 10, edgeH = 10, placed = false, hand = false;
             const layout = () => {
                 // half the window at the cards' depth (on iOS the canvas runs on under the bars: only the window counts)
                 const half = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
@@ -751,21 +752,26 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 edgeH = (half * viewSeen) / viewH;
                 const n = cards.length, rows = Math.ceil(n / 2), room = edgeW - width / 2 - 0.15;
                 cardScale = Math.min(1, room / (CARD_W * 1.35), (edgeH * 2) / (rows * CARD_H * 1.35));
-                if (cardScale >= 0.65) {
+                hand = cardScale < 0.65;
+                if (!hand) {
                     cards.forEach((c, i) => {
                         const col = i % 2 ? 1 : -1, row = Math.floor(i / 2);
                         c.home.set(col * (width / 2 + 0.15 + room / 2), ((rows - 1) / 2 - row) * CARD_H * cardScale * 1.35, CARD_Z);
                         c.roll = ((i % 3) - 1) * 0.07;
                     });
                 } else {
+                    // overlapping, each one a card's thickness and more in front of the last, so tilting as they come up
+                    // they don't go through each other; moved along the line of sight, so they're seen where they'd be at CARD_Z
                     cardScale = Math.min(0.85, (edgeW * 2) / (n * CARD_W * 0.85));
+                    const eye = camera.position;
                     cards.forEach((c, i) => {
-                        const t = n > 1 ? i / (n - 1) - 0.5 : 0;
-                        c.home.set(t * Math.min(edgeW * 1.4, n * CARD_W * cardScale * 0.8), -edgeH + CARD_H * cardScale * 0.12 - Math.abs(t) * 0.2, CARD_Z + i * 0.02);
+                        const t = n > 1 ? i / (n - 1) - 0.5 : 0, z = CARD_Z + i * 0.2, r = (eye.z - z) / (eye.z - CARD_Z);
+                        const x = t * Math.min(edgeW * 1.4, n * CARD_W * cardScale * 0.8), y = -edgeH + CARD_H * cardScale * 0.12 - Math.abs(t) * 0.2;
+                        c.home.set(x * r, eye.y + (y - eye.y) * r, z);
                         c.roll = -t * 0.35;
                     });
                 }
-                cards.forEach(c => c.away.set(c.home.x + Math.sign(c.home.x) * edgeW * 1.5, c.home.y + Math.sign(c.home.y) * edgeH * 1.5, CARD_Z));
+                cards.forEach(c => c.away.set(c.home.x + Math.sign(c.home.x) * edgeW * 1.5, c.home.y + Math.sign(c.home.y) * edgeH * 1.5, c.home.z));
                 if (!placed) cards.forEach(c => c.pos.copy(c.away));
                 placed = true;
             };
@@ -1226,8 +1232,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 slotAt.fromArray(SLOT).applyMatrix4(model.matrixWorld);
                 outward.set(0, 0, -1).transformDirection(model.matrixWorld);
                 front.set(0, 1, 0).transformDirection(model.matrixWorld);   // the way the shut lid faces
-                entry.copy(slotAt).addScaledVector(outward, CARD_H / 2 + 0.1);
-                inside.copy(slotAt).addScaledVector(outward, -(CARD_H / 2 + 0.03));
+                // (offsets at the device's size: it shrinks in the carousel, a card in it with it)
+                entry.copy(slotAt).addScaledVector(outward, (CARD_H / 2 + 0.13) * device.scale.x);
+                inside.copy(slotAt).addScaledVector(outward, -(CARD_H / 2 - SEATED) * device.scale.x);
                 // a card on its way in first stops here: over the slot and in front of the console, clear of it
                 rise.copy(entry).addScaledVector(outward, 0.5).addScaledVector(front, 0.9);
 
@@ -1265,7 +1272,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     } else if (c.state === 'home') {
                         // floating at its place in the work view, dealt one after another (90 ms apart); anywhere else, away
                         goal.copy(working && (!motion || dealt > 0.05 + c.i * 0.09) ? c.home : c.away);
-                        goal.z += c.lift * 0.15;
+                        // pointed at, it comes forward; in a hand it rises out of it instead (forward, it'd go into the next)
+                        if (hand) goal.y += c.lift * 0.3;
+                        else goal.z += c.lift * 0.15;
                         if (motion) {
                             goal.y += Math.sin(now / 1000 + c.i * 2.1) * 0.06;
                             springTo(c.pos, c.vel, goal, working ? 28 : 40, 7);
@@ -1303,14 +1312,16 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     const turn = c.face * c.face * (3 - 2 * c.face);
                     facing.lookAt(camera.position, c.pos, up);
                     qFace.setFromRotationMatrix(facing);
+                    // (in a hand, hardly: side by side, overlapping, their edges would swing through each other)
                     const resting = c.state === 'home', sway = motion && resting ? Math.sin(now / 1300 + c.i) * 0.04 : 0;
-                    euler.set(within(-c.vel.y * 0.04, 0.25), within(c.vel.x * 0.04, 0.25), c.roll * (resting ? 1 : 0.3) + sway - within(c.vel.x * 0.05, 0.3));
+                    const swing = hand && resting ? 0.05 : 0.25;
+                    euler.set(within(-c.vel.y * 0.04, swing), within(c.vel.x * 0.04, swing), c.roll * (resting ? 1 : 0.3) + sway - within(c.vel.x * 0.05, 0.3));
                     qFace.multiply(qSwing.setFromEuler(euler));
                     c.group.quaternion.slerpQuaternions(device.quaternion, qFace, turn).multiply(qFlip.setFromAxisAngle(up, Math.PI * (1 - turn)));
                     c.group.position.copy(c.pos);
-                    const size = lerp(1, cardScale, turn);
+                    const size = lerp(device.scale.x, cardScale, turn);
                     c.group.scale.setScalar(size * (1 + 0.05 * c.lift));
-                    c.group.visible = c.state !== 'in' && Math.abs(c.pos.x) < edgeW + CARD_W && Math.abs(c.pos.y) < edgeH + CARD_W;
+                    c.group.visible = Math.abs(c.pos.x) < edgeW + CARD_W && Math.abs(c.pos.y) < edgeH + CARD_W;
                     // its shadow, on what's behind it: the console (roughly its front), or the room
                     const overDevice = Math.abs(c.pos.x - device.position.x) < (width / 2) * zoom && Math.abs(c.pos.y - device.position.y) < deviceHalf;
                     const back = overDevice ? device.position.z + 0.45 : ROOM_Z;
@@ -1330,7 +1341,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     if (lighted && c.group.visible) box.expandByObject(c.group);
                     if (lighted && c.shadow.material.opacity > 0) box.expandByObject(c.shadow);
                     const r = onView(box, area, viewW, viewH);
-                    const over = lit.some(q => r[0] < q[2] + 24 && r[2] > q[0] - 24 && r[1] < q[3] + 24 && r[3] > q[1] - 24);
+                    const over = c.state !== 'in' && lit.some(q => r[0] < q[2] + 24 && r[2] > q[0] - 24 && r[1] < q[3] + 24 && r[3] > q[1] - 24);
                     const layer = over ? penScene : cardScene;
                     if (c.group.parent !== layer) layer.add(c.group, c.shadow);
                     ink ||= over;
