@@ -432,8 +432,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
             const dress = (root, on) => {
                 const set = {
-                    // a soft sheen at grazing angles: moulded toy plastic rather than a CG surface
-                    Material: new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.4, sheen: 0.5, sheenRoughness: 0.7, sheenColor: '#ffffff' }),
+                    // a soft sheen at grazing angles: moulded toy plastic rather than a CG surface (coloured by paint(): a white
+                    // one greyed a coloured shell's edges seen side on, like the back edge when it tips for a card)
+                    Material: new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.4, sheen: 0.5, sheenRoughness: 0.7 }),
                     back: new THREE.MeshPhysicalMaterial({ roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.3, envMapIntensity: 0.8 }),
                     button: new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.3 }),
                     button_text: new THREE.MeshStandardMaterial({ roughness: 0.6 }),
@@ -447,6 +448,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
             const paint = (set, { body, button, text }) => {
                 set.Material.color.set(body);
+                // the sheen in the shell's own hue at full brightness: about white on a black or white console, gold on a gold one
+                const sheen = set.Material.sheenColor.set(body);
+                sheen.multiplyScalar(1 / (Math.max(sheen.r, sheen.g, sheen.b) || 1));
                 set.back.color.set(body);
                 set.button.color.set(button);
                 set.button_text.color.set(text);
