@@ -352,7 +352,8 @@ export function createSky(THREE, scene, { motion = true } = {}) {
         const ease = 1 - Math.exp(-dt * 10);
         light.r += (r - light.r) * ease; light.g += (gr - light.g) * ease; light.b += (b - light.b) * ease;
         light.x += (x - light.x) * ease; light.y += (y - light.y) * ease;
-        if (end && !events.length && !parts.length && time > end.at) { const fn = end.fn; end = null; fn(); }
+        // the show is over once its last shells are up and the gold has hung a moment (what's left is just going out)
+        if (end && !events.length && time > end.at) { const fn = end.fn; end = null; fn(); }
     };
 
     return {
@@ -399,7 +400,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             });
             later(13.1, () => launch(0, H * 0.22, { composite: dnas }, 1.25));
             for (let i = 0; i < 6; i++) later(13.9 + i * 0.08, () => launch(W * (-0.4 + i * 0.16), H * rand(0.26, 0.34), GOLD, 0.7));
-            end = { at: time + 15, fn: onEnd };
+            end = { at: time + 16.2, fn: onEnd };
         },
         // stop: what's in the sky burns out quickly, nothing more goes up
         stop() {

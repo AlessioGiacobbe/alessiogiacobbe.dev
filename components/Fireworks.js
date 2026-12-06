@@ -12,9 +12,9 @@ import { DNA, createSky } from './pyro';
 // chip goes back.
 // A tap on a pack (or Enter: the one in the middle) picks it up: it comes to you turning round, over the table (blurred),
 // and it can join the three bottom right, a fanned row (the same one more than once too; a fourth pushes the first out; a
-// tap on the row takes the last one off). With three there a fuse comes out of them: a tap lights it, it burns down into
-// them, night falls and their fireworks (their DNA: pyro.js) go up together, over each other; the bursts light the table
-// and the packs. A tap in the sky meanwhile bursts one more there.
+// tap on the row takes the last one off). With three there, they can be lit (the button over the row's foot): night falls
+// and their fireworks (their DNA: pyro.js) go up together, over each other; the bursts light the table and the packs. A
+// tap in the sky meanwhile bursts one more there. Its own type: Nunito at its heaviest, not the console's pixels.
 // `open` brings it in: the table opens as a circle from `origin` (where the head was tapped; without, it's just there)
 // and the packs land from there outwards; closing plays it backwards, into the same point. onShown(true) once it covers
 // the window (the console can rest), onShown(false) as it starts to go.
@@ -25,9 +25,6 @@ const url = name => `/covers/${name}.webp`;   // made by scripts/covers.mjs
 export const preload = () => COVERS.forEach(name => { new Image().src = url(name); });
 // a pack's name, as printed on it
 const nameOf = cover => COVERS[cover].split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
-// the fuse: from under the row's first pack (right) out to its free end (left), where the spark is
-const FUSE = 'M118 44 C100 50 92 26 74 30 S50 54 34 42 S18 16 8 24';
-const BURN = 900;                   // ms for the spark to burn down the fuse
 
 const TILT = -0.24;                 // the grid's tilt (radians)
 const PX = 1.12, PY = 1.56;         // the grid's step along a row and between rows, in packs (a pack's long side is about 1)
@@ -81,16 +78,6 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     const [picked, setPicked] = useState([]);     // the pile's covers, bottom up, at most three
     const [showing, setShowing] = useState(false);
     const [played, setPlayed] = useState(false);  // this selection has been lit already
-    const [burning, setBurning] = useState(false);
-    // the fuse is lit: the spark runs down it into the packs, then they go up
-    const light = () => {
-        if (burning) return;
-        setBurning(true);
-        setTimeout(() => {
-            setBurning(false);
-            if (live.current.open) api.current?.launch();
-        }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : BURN);
-    };
 
     // the table opens as a circle from the origin, slowly (the packs land from there); it closes into it, quickly from the
     // first frame. A change of mind halfway goes on from where the circle is. Reduced motion: a short fade instead
@@ -204,7 +191,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 item.mesh.geometry = pack.geometry;
                 item.mesh.material.map = pack.texture;
                 item.mesh.visible = item.shadow.visible = true;
-                return Object.assign(item, { key, cover, phase: hash(a, b) * Math.PI * 2, lift: 0, liftV: 0, ox: 0, oxV: 0, oy: 0, oyV: 0, lifted: false, back: 0 });
+                return Object.assign(item, { key, cover, phase: hash(a, b) * Math.PI * 2, lift: 0, liftV: 0, ox: 0, oxV: 0, oy: 0, oyV: 0, lifted: false, back: 0, landed: 0 });
             };
 
             // the canvases, and in them the window (all of it but on iOS, where the layer runs under Safari's bars)
@@ -318,7 +305,8 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 setShowing(true);
                 sky.play(pile.map(entry => DNA[COVERS[entry.cover]]), {
                     onSalvo: k => { if (pile[k]) pile[k].knockV += 6; },
-                    onEnd: finish,
+                    // the last shells are still falling: they go out, quickly, and the light comes back
+                    onEnd: () => { sky.stop(); finish(); },
                 });
             };
             const stop = () => {
@@ -541,7 +529,13 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                         sh.position.set(px + unit * s * (0.04 + 0.06 * up), py - unit * s * (0.06 + 0.08 * up), -unit * 0.35);
                         sh.rotation.z = TILT + spin;
                         sh.scale.set((item.pack.w / 0.6) * unit * s * (1 + 0.15 * up), (item.pack.h / 0.6) * unit * s * (1 + 0.15 * up), 1);
-                        sh.material.opacity = alpha * 0.42 * (1 - 0.4 * up);
+                        // (back from being picked up, its shadow comes back softly)
+                        let shade = 1;
+                        if (item.landed) {
+                            shade = clamp((time - item.landed) / 0.3);
+                            if (shade === 1) item.landed = 0;
+                        }
+                        sh.material.opacity = alpha * 0.42 * (1 - 0.4 * up) * shade;
                         sh.visible = m.visible;
                     }
                 }
@@ -566,7 +560,11 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                         if (!there) held.mesh.material.opacity = clamp(held.mesh.material.opacity - dt * 5);
                         if ((Math.abs(p.x - goal.x) + Math.abs(p.y - goal.y) < 1.5 && Math.abs(p.spin) < 0.03 && Math.abs(p.s - goal.s) < 1)
                             || held.mesh.material.opacity === 0) {
+                            // the grid was drawn already this frame, with this one hidden: it shows from this frame on too,
+                            // or for a frame it would be nowhere
                             item.lifted = false;
+                            item.landed = time;
+                            item.mesh.visible = there && item.alpha > 0.005;
                             drop(held.mesh);
                             held = null;
                         }
@@ -605,7 +603,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 sky.update(dt, time);
                 const goal = showing ? 1 : 0;
                 if (dark !== goal) {
-                    dark += (goal - dark) * (1 - Math.exp(-dt * (showing ? 1.8 : 1.3)));
+                    dark += (goal - dark) * (1 - Math.exp(-dt * (showing ? 1.8 : 2.6)));
                     if (Math.abs(goal - dark) < 0.002) dark = goal;
                 }
                 if (dark > 0 || night.style.opacity !== '0') {
@@ -676,40 +674,32 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
             {focus >= 0 && (
                 <div key={focus} className="settle pointer-events-none fixed inset-x-0 bottom-36 flex justify-center px-6">
                     <button type="button" onClick={() => api.current?.add()}
-                        className="pixel pointer-events-auto rounded-full bg-[#4a3f30] px-5 py-2 text-sm text-white shadow-lg active:translate-y-px">
+                        className="pointer-events-auto rounded-full bg-[#4a3f30] px-5 py-2 text-sm font-black text-white shadow-lg active:translate-y-px">
                         {t('fireworks_add')}
                     </button>
                 </div>
             )}
-            {/* the row, bottom right (the packs are drawn on it by the scene): a tap takes the last one off. With three, the
-                fuse: a tap lights it */}
-            <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 flex flex-col items-end gap-1">
-                <div className="flex items-end">
-                    {picked.length === 3 && !showing && focus < 0 && (
-                        <button type="button" onClick={light} aria-label={played ? t('fireworks_again') : t('fireworks_launch')}
-                            className={`fuse settle pointer-events-auto relative -mr-3 mb-5 h-[60px] w-[120px] shrink-0 ${burning ? 'burning' : ''}`}>
-                            <svg viewBox="0 0 120 60" className="absolute inset-0 overflow-visible" aria-hidden="true">
-                                <mask id="fuse-left" maskUnits="userSpaceOnUse" x="-10" y="-10" width="140" height="80">
-                                    <path d={FUSE} pathLength="100" className="fuse-left" />
-                                </mask>
-                                <g mask="url(#fuse-left)" fill="none" strokeLinecap="round" strokeWidth="4.5">
-                                    <path d={FUSE} stroke="#5b4a33" />
-                                    <path d={FUSE} stroke="#b59a68" strokeDasharray="1.6 3.2" />
-                                </g>
-                            </svg>
-                            <span className="fuse-spark" style={{ offsetPath: `path('${FUSE}')` }} aria-hidden="true" />
+            {/* the row, bottom right (the packs are drawn on it by the scene, under what's over its foot): a tap takes the last
+                one off. Over its foot, how many are there yet, or with three the button that lights them */}
+            <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 h-32 w-44 sm:h-40 sm:w-56">
+                <button ref={heap} type="button" disabled={!picked.length || showing} onClick={() => api.current?.remove()}
+                    aria-label={picked.length ? t('fireworks_remove_named', { name: nameOf(picked[picked.length - 1]) }) : undefined}
+                    className="pointer-events-auto absolute inset-0 disabled:pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-3 flex justify-center">
+                    {picked.length === 3 && !showing && focus < 0 ? (
+                        <button key="go" type="button" onClick={() => api.current?.launch()}
+                            className="settle pointer-events-auto rounded-full bg-[#ea580c] px-6 py-2.5 text-lg font-black leading-none tracking-tight text-white shadow-[0_4px_0_#9a3412,0_10px_24px_rgb(154_52_18/0.35)] transition-[transform,box-shadow] duration-100 active:translate-y-[3px] active:shadow-[0_1px_0_#9a3412,0_4px_12px_rgb(154_52_18/0.3)]">
+                            {played ? t('fireworks_again') : t('fireworks_launch')}
                         </button>
+                    ) : picked.length > 0 && picked.length < 3 && (
+                        <p key={picked.length} className="settle rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-[#4a3f30] shadow">
+                            {t('fireworks_pick', { n: picked.length })}
+                        </p>
                     )}
-                    <button ref={heap} type="button" disabled={!picked.length || showing} onClick={() => api.current?.remove()}
-                        aria-label={picked.length ? t('fireworks_remove_named', { name: nameOf(picked[picked.length - 1]) }) : undefined}
-                        className="pointer-events-auto h-32 w-44 shrink-0 disabled:pointer-events-none sm:h-40 sm:w-56" />
                 </div>
-                {picked.length > 0 && picked.length < 3 && (
-                    <p className="settle pixel self-end pr-12 text-xs text-[#6b5d48]">{t('fireworks_pick', { n: picked.length })}</p>
-                )}
             </div>
             <button type="button" onClick={onClose}
-                className="pixel fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm text-[#4a3f30] shadow-lg active:translate-y-px">
+                className="fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm font-black text-[#4a3f30] shadow-lg active:translate-y-px">
                 <FiChevronLeft size={14} strokeWidth={3} />{t('fireworks_back')}
             </button>
         </div>
