@@ -140,7 +140,9 @@ cells come and go seamlessly; only cells that can show exist (a pool). Getting t
 shared progress read every frame): Handheld's camera goes down (`strip`: the consoles, screens and tags go up out of the window)
 and its backdrop turns into the table's cream (the blit's `cream`), while the packs come up from below as far (`RISE`, the
 bottom rows a little later); then the layer's own cream takes over, unseen. Back, the other way, quicker. Reduced motion: a
-fade. `onShown` pauses Handheld's tick while it's all there. Labels: `covers/*.png` (cut out of photos)
+fade. `onShown` pauses Handheld's tick while it's all there. It's mounted hidden from the fifth tap (or ↑↑↓↓) and warmed up
+before it moves (labels uploaded, shaders compiled), so the move starts at once and doesn't stall; clicks pass through the
+layer until it's all there. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
 A tap on a pack picks it up (a second canvas in front; the table's canvas gets a blur, eased in the tick) with a button to add it
 to the row bottom right: three packs fanned like a hand of cards (the same one more than once too; a fourth pushes the first out;

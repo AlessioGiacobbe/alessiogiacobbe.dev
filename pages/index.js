@@ -120,7 +120,8 @@ export default function Home({ path }) {
     const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
     const names = useRef(null);                        // chat/src/protocol.js, loaded after the page
     // /fireworks: over the console, at its own address. Opened by ten taps on the head (or its dialogue box); `fwOrigin` is where (none: the
-    // page was loaded there). Mounted (in the browser only) from the first time it opens; `fwShown` once it covers the window
+    // page was loaded there). Mounted (in the browser only, hidden) from the fifth tap or the first time it opens, so it's ready
+    // to move in at once; `fwShown` once it's all there
     const [fw, setFw] = useState(() => FIREWORKS.test(path ?? ''));
     const [fwUsed, setFwUsed] = useState(false);
     useEffect(() => { if (fw) setFwUsed(true); }, [fw]);
@@ -166,7 +167,7 @@ export default function Home({ path }) {
     // from the bottom screen. True when this press finished it (the press then does nothing else)
     const cheat = useCallback(input => {
         const typed = (inputs.current = [...inputs.current, input].slice(-10)).join(' ');
-        if (typed.endsWith('up up down down')) import('../components/Fireworks').then(m => m.preload(), () => {});
+        if (typed.endsWith('up up down down')) setFwUsed(true);
         if (typed !== 'up up down down left right left right b a') return false;
         inputs.current = [];
         const { left, top, width, height } = bottom.current.getBoundingClientRect();
@@ -189,7 +190,7 @@ export default function Home({ path }) {
         addEventListener('popstate', onPop);
         return () => removeEventListener('popstate', onPop);
     }, []);
-    // ten taps on the head or its dialogue box, each soon after the last (from the fifth the labels start downloading). Some
+    // ten taps on the head or its dialogue box, each soon after the last (from the fifth the fireworks get ready, hidden). Some
     // taps get an answer in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. After the tenth:
     // its own, or the view's. From the keyboard (Enter on the box) the fireworks open from the box's middle
     const tapHead = e => {
@@ -197,7 +198,7 @@ export default function Home({ path }) {
         tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
         tap.at = now;
         if (teases[tap.n] || tap.n === 10) setTease(tap.n);
-        if (tap.n === 5) import('../components/Fireworks').then(m => m.preload(), () => {});
+        if (tap.n === 5) setFwUsed(true);
         if (tap.n !== 10) return;
         tap.n = 0;
         const box = e.currentTarget.getBoundingClientRect();

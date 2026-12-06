@@ -22,8 +22,6 @@ import { DNA, createSky } from './pyro';
 export const COVERS = ['air-travel', 'atomic', 'beast-crackers', 'big-apple-bomb', 'black-bat', 'cherry', 'double-voice', 'eagle-rocket', 'hot-giraffe',
     'kwong-man-loong', 'mad-dog', 'magical-shots', 'phoenix-rocket', 'poha', 'super-charged', 'super-flash', 'thunder-bomb', 'wong-kwong-hing'];
 const url = name => `/covers/${name}.webp`;   // made by scripts/covers.mjs
-// fetched ahead (the head is being tapped): the textures then come from the cache
-export const preload = () => COVERS.forEach(name => { new Image().src = url(name); });
 // a pack's name, as printed on it
 const nameOf = cover => COVERS[cover].split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
 
@@ -36,7 +34,7 @@ const FOV = 22;
 const TRAIL = 0.035;                // moving, a pack trails behind by its speed times this (seconds) for every 1000 px from where it's held
 const LAG = 0.25;                   // and at most this far (in packs)
 const RISE = 1.3;                    // how far below its place a pack is before it comes in: the window's height times this
-const STAGGER = 0.12;               // (the bottom rows a little behind the top ones; Handheld's camera goes as far)
+const STAGGER = 0.08;               // (the bottom rows a little behind the top ones; Handheld's camera goes as far)
 const BLUR = 5;                     // the table's blur (px), while a pack is picked up or the sky is lit
 const NIGHT = [0.06, 0.07, 0.14];   // the light left on the table at night (it multiplies the scene)
 const PIXELS = 5e6;                 // device pixels per canvas at most (a big window at 2x would be 12 million, twice over)
@@ -82,6 +80,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
 
     // the move starts once the scene can draw (or from there, once it can); going, the console draws again at once
     useLayoutEffect(() => {
+        if (first.current && !open) return;   // mounted ahead, to be ready: hidden until it's opened
         const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const instant = first.current && !origin;
         first.current = false;
@@ -625,11 +624,6 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 last = performance.now();
                 raf = requestAnimationFrame(tick);
             };
-            // it can draw: the move starts (if it isn't there already)
-            ready.current = true;
-            if (glide.at() !== +live.current.open) glide.go(live.current.open, { motion });
-            wake.current();
-
             cleanup = () => {
                 cancelAnimationFrame(raf);
                 observer.disconnect();
@@ -646,6 +640,27 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 front.dispose();
                 el.replaceChildren();
             };
+
+            // what the move's first frames would stall on, done now (the packs would jump ahead meanwhile): the labels onto
+            // the GPU, the packs' and shadows' shaders compiled, on the table's canvas and in front
+            for (const pack of packs) renderer.initTexture(pack.texture);
+            const probe = new THREE.Mesh(packs[0].geometry, new THREE.MeshStandardMaterial({ map: packs[0].texture, roughness: 0.5, transparent: true }));
+            const probeShadow = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: halo, transparent: true, depthWrite: false }));
+            scene.add(probe, probeShadow);
+            const warm = [renderer.compileAsync(scene, camera)];
+            top.add(probe, probeShadow);   // (moved: the table's were gathered already)
+            warm.push(front.compileAsync(top, camera));
+            await Promise.all(warm);
+            top.remove(probe, probeShadow);
+            probe.material.dispose();
+            probeShadow.material.dispose();
+            if (disposed) return;
+
+            // it can draw: the move starts (if it isn't there already)
+            ready.current = true;
+            if (glide.at() !== +live.current.open) glide.go(live.current.open, { motion });
+            wake.current();
+
         })().catch(err => {
             console.error('[fireworks]', err);
             el.replaceChildren();
@@ -656,7 +671,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
-        <div ref={layer} role="region" aria-label={t('fireworks')} className="scene fixed inset-0 z-30">
+        <div ref={layer} role="region" aria-label={t('fireworks')} className={`scene invisible fixed inset-0 z-30 ${settled ? '' : 'pointer-events-none'}`}>
             <div ref={cream} className="fireworks absolute inset-0 opacity-0" />
             <div ref={mount} className={`absolute inset-0 touch-none ${focus < 0 && !showing ? 'cursor-grab' : ''}`} />
             {/* (fixed: on iOS the layer runs above the window, under Safari's bar) a pack picked up sits here */}
