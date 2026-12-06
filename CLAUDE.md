@@ -131,13 +131,19 @@ Leave the model's own markings (labels, lid emblem) as they are.
 
 ### /fireworks
 
-An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvas) over the console, on a cream
-table (`.fireworks` in globals.css). Opened by ten taps on the head (a "fireworks" button in `yarn dev`); `/fireworks` and
+An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvases) over the console, on a cream
+table (`.fireworks` in globals.css). Opened by ten taps on the head (some taps get a line in the dialogue box: `taps.<n>` in the
+locales), or the cheat code ↑↑↓↓←→←→ B A on the keyboard or the model's buttons (a "fireworks" button in `yarn dev`); `/fireworks` and
 `/it/fireworks` are prerendered with the table already covering the page, and the worker sends Italian browsers to the second.
 Packs are full size in the window's middle, squeezed smaller towards its edges and faded out there (`CORE`, `SOFT`, `FAR`), so
 cells come and go seamlessly; only cells that can show exist (a pool). The table opens as a clip-path circle from the tap and the
 packs land from there; `onShown` pauses Handheld's tick while it covers the window. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
+A tap on a pack picks it up (a second canvas in front; the table's canvas gets a CSS blur): its name, its DNA and a button to
+put it in the selection (three places bottom right, DOM buttons the 3D packs are drawn behind). With three, "Light them": a
+`multiply` div between the canvases is the night, its colour the light the bursts throw (`sky.light`). `components/pyro.js`
+has each pack's DNA (pattern, colours measured from its label, trail, ending; names in `fireworks_styles`) and the sky: additive
+points with trails, a show of three salvos, a finale and one shell with all three (the composition).
 
 ### The 3D head
 
