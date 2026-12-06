@@ -89,7 +89,7 @@
     background-position: -20px -20px, 0 0, 0 0, 0 0;
   }
   /* the native bar is hidden: ScrollPane draws a handheld one, arrows and a thumb to drag */
-  .screen-scroll { scrollbar-width: none; touch-action: none; }
+  .screen-scroll { scrollbar-width: none; }
   .screen-scroll::-webkit-scrollbar { display: none; }
   .ds-scroll { display: flex; flex-direction: column; flex-shrink: 0; width: 15px; border-left: 1px solid #a9aeb5; background: repeating-linear-gradient(#eceef1 0 1px, #e2e5e9 1px 2px); }
   .ds-scroll-btn { display: grid; flex-shrink: 0; place-items: center; height: 15px; border-bottom: 1px solid #a9aeb5; background: linear-gradient(#fff, #d3d6da); color: var(--ds-ink); }
