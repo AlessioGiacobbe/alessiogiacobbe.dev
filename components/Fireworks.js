@@ -23,8 +23,8 @@ const DEPTH = 0.14;                 // a pack's thickness
 const CORE = 0.28, SOFT = 0.86;      // the squeeze: full size within CORE of the window's half size, then drawn in towards CORE + SOFT
 const FAR = 1.9;                    // where (before the squeeze) a pack has faded out
 const FOV = 22;
-const WAVE = 1400;                  // the wind: how fast (px/s) the grid's moving spreads from where it's held
-const LAG = 0.32;                   // and how far behind (in packs) one can be
+const WAVE = 2400;                  // the wind: how fast (px/s) the grid's moving spreads from where it's held
+const LAG = 0.12;                   // and how far behind (in packs) one can be
 const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';   // globals.css --ease-in-out
 
 const clamp = x => Math.max(0, Math.min(1, x));
@@ -300,8 +300,8 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                             let ox = then.x - pan.x, oy = then.y - pan.y;
                             const far = Math.hypot(ox, oy) / (LAG * unit);
                             if (far > 1) { ox /= far; oy /= far; }
-                            [item.ox, item.oxV] = spring(item.ox, item.oxV, ox, 70, 6.5, dt);
-                            [item.oy, item.oyV] = spring(item.oy, item.oyV, oy, 70, 6.5, dt);
+                            [item.ox, item.oxV] = spring(item.ox, item.oxV, ox, 90, 11, dt);
+                            [item.oy, item.oyV] = spring(item.oy, item.oyV, oy, 90, 11, dt);
                             x += item.ox;
                             y += item.oy;
                         }
@@ -344,8 +344,8 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                         const m = item.mesh;
                         m.position.set(px, py, unit * (0.025 * float + 0.1 * item.lift - 0.12 * item.knock + 0.9 * fall - 0.5 * (1 - size)));
                         m.rotation.set(
-                            -0.3 * qy * pull - (0.9 * item.oy) / unit + (motion ? 0.035 * Math.sin(time * 0.7 + ph * 1.3) : 0) + 0.2 * item.lift * tipX - 0.35 * item.knock * item.ky,
-                            0.3 * qx * pull + (0.9 * item.ox) / unit + (motion ? 0.035 * Math.sin(time * 0.6 + ph * 0.7) : 0) + 0.2 * item.lift * tipY + 0.35 * item.knock * item.kx,
+                            -0.3 * qy * pull - (0.6 * item.oy) / unit + (motion ? 0.035 * Math.sin(time * 0.7 + ph * 1.3) : 0) + 0.2 * item.lift * tipX - 0.35 * item.knock * item.ky,
+                            0.3 * qx * pull + (0.6 * item.ox) / unit + (motion ? 0.035 * Math.sin(time * 0.6 + ph * 0.7) : 0) + 0.2 * item.lift * tipY + 0.35 * item.knock * item.kx,
                             TILT + spin + (item.pack.turned ? Math.PI / 2 : 0),
                         );
                         m.scale.setScalar(unit * s);
