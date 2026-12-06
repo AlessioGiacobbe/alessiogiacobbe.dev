@@ -58,10 +58,10 @@
     "present": "oggi",
     "download_cv": "Scarica il CV",
     "taps": {
-        "3": "(tocco 3)",
-        "5": "(tocco 5)",
-        "7": "(tocco 7)",
-        "9": "(tocco 9)"
+        "3": "Basta toccarmi!",
+        "5": "Non otterrai nulla",
+        "7": "Ancora niente...",
+        "9": "Va bene, hai vinto tu, ti faccio vedere una cosa..."
     },
     "talk": {
         "chat": ["Lascia un saluto, o un disegno!", "Qui scrive chi passa a trovarmi: sii gentile!"],

@@ -58,10 +58,10 @@
     "present": "present",
     "download_cv": "Download CV",
     "taps": {
-        "3": "(tap 3)",
-        "5": "(tap 5)",
-        "7": "(tap 7)",
-        "9": "(tap 9)"
+        "3": "Stop poking me!",
+        "5": "You won't get anything",
+        "7": "Still nothing...",
+        "9": "Fine, you win, let me show you something..."
     },
     "talk": {
         "chat": ["Leave a hello, or a doodle!", "Everyone who drops by writes here: be nice!"],
