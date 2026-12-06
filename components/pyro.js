@@ -44,6 +44,7 @@ const GOLD = { colors: ['gold'], trail: 'willow', size: 1.35 };
 const rand = (a, b) => a + Math.random() * (b - a);
 const CAP = 9000;          // particles at most (the sky stays light on a phone); the sparks they shed stop at EMBERS
 const EMBERS = 6500;
+const TAPPED = 1500;
 const DOTS = 80000;        // points drawn at most (a particle and its trail)
 const TAIL = 12;           // frames of a star's trail (where it was: the eye keeps a bright spark's path a moment)
 const DRAG = 2.6;          // a star's air resistance (1/s): it slows down to a stop about where its shell's radius is
@@ -113,11 +114,12 @@ export function createSky(THREE, scene, { motion = true } = {}) {
     const parts = [], events = [], lights = [];
     const light = { r: 0, g: 0, b: 0, x: 0, y: 0 };
     const later = (delay, fn) => events.push({ at: time + delay, fn });
-    const add = p => { if (parts.length < CAP) parts.push(p); };
+    // a tap's shell and its stars get in even when the sky is full (TAPPED more)
+    const add = p => { if (parts.length < (p.tapped ? CAP + TAPPED : CAP)) parts.push(p); };
 
     // a star: it flies out, slows down, falls a little, burns out (or crackles, splits, blinks...)
     const star = (x, y, vx, vy, color, dna, z = 0, scale = 1) => add({
-        kind: 'star', x, y, vx, vy, z, age: 0, phase: Math.random() * 6.28,
+        kind: 'star', x, y, vx, vy, z, age: 0, phase: Math.random() * 6.28, tapped: dna.tapped,
         life: rand(1.25, 1.7) * (dna.trail === 'willow' ? 1.6 : 1) * Math.sqrt(scale),
         size: 15 * Math.max(0.8, S) * (1 + 0.3 * z), c: COLORS[color], c2: dna.change && COLORS[dna.change], hist: [],
         drag: dna.trail === 'willow' ? DRAG * 0.75 : DRAG, grav: 60 * S * (dna.trail === 'willow' ? 0.6 : 1),
@@ -161,7 +163,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
         const n = 8, turn = Math.random() * 6.28;
         for (let i = 0; i < n; i++) {
             const a = turn + (i / n) * 6.28 + rand(-0.15, 0.15), v = r * DRAG * 1.1;
-            add({ kind: 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + r * 0.6, z: 0.3, age: 0, phase: 0, life: rand(1.7, 2.1), hist: [],
+            add({ kind: 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + r * 0.6, z: 0.3, age: 0, phase: 0, life: rand(1.7, 2.1), hist: [], tapped: dna.tapped,
                 size: 22 * Math.max(0.8, S), c: COLORS[colors[i % colors.length]], drag: DRAG * 0.9, grav: 170 * S, trail: 'palm', acc: 0 });
         }
     };
@@ -209,12 +211,13 @@ export function createSky(THREE, scene, { motion = true } = {}) {
         });
     };
 
-    // a shell goes up from the bottom of the window (from x0: its trail of sparks behind it) and bursts at its top, at (x, y)
-    const launch = (x, y, dna, scale = 1, x0 = x + rand(-0.05, 0.05) * W) => {
-        const g = 700 * S, y0 = -H / 2 - 10;
+    // a shell goes up from the bottom of the window (from x0: its trail of sparks behind it) and bursts at its top, at (x, y);
+    // g: how hard it's thrown (the harder, the quicker it's there)
+    const launch = (x, y, dna, scale = 1, x0 = x + rand(-0.05, 0.05) * W, g = 700 * S) => {
+        const y0 = -H / 2 - 10;
         const vy = Math.sqrt(2 * g * (y - y0)), t = vy / g;
         add({ kind: 'shell', x: x0, y: y0, vx: (x - x0) / t, vy, age: 0, life: t + 1, size: 10 * Math.max(0.8, S), c: COLORS.gold, hist: [],
-            drag: 0, grav: g, z: 0, trail: 'shell', acc: 0, dna, scale });
+            drag: 0, grav: g, z: 0, trail: 'shell', acc: 0, dna, scale, tapped: dna.tapped });
     };
     // a mine: a fountain of stars thrown up from the ground at x, glittering, that burn out high in the sky
     const mine = (x, dna, n = 36) => {
@@ -279,8 +282,12 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             }
         }
 
-        // what's drawn: each particle, and its trail behind it, fading and thinning
-        let n = 0;
+        // what's drawn: each particle, and its trail behind it, fading and thinning. A crowded sky gets shorter, coarser
+        // trails (the points run out otherwise, and the newest stars, a tap's too, would be the ones not drawn)
+        let n = 0, trails = 0;
+        for (const p of parts) if (p.hist) trails++;
+        const room = DOTS - parts.length, fine = trails ? Math.max(1, Math.min(4, Math.floor(room / (trails * TAIL)))) : 4;
+        const tail = trails ? Math.min(TAIL, Math.floor(room / (trails * fine))) : TAIL;
         const put = (x, y, r, g, b, a, s) => {
             if (n >= DOTS) return;
             pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = 0;
@@ -308,11 +315,11 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             const h = p.hist;
             if (!h) continue;
             let qx = p.x, qy = p.y;
-            for (let j = h.length / 2 - 1, i = 1; j >= 0; j--, i++) {
+            for (let j = h.length / 2 - 1, i = 1; j >= 0 && i <= tail; j--, i++) {
                 const hx = h[j * 2], hy = h[j * 2 + 1], k = i / (TAIL + 1);
-                const steps = Math.min(4, Math.ceil(Math.hypot(hx - qx, hy - qy) / (s * 0.45)));
-                for (let q = 1; q <= steps; q++) {
-                    const f = q / steps;
+                const steps = Math.min(fine, Math.ceil(Math.hypot(hx - qx, hy - qy) / (s * 0.45)));
+                for (let m = 1; m <= steps; m++) {
+                    const f = m / steps;
                     put(qx + (hx - qx) * f, qy + (hy - qy) * f, c[0], c[1], c[2], a * (1 - k) * 0.5, s * (1 - 0.6 * k));
                 }
                 qx = hx;
@@ -373,11 +380,11 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             renderer.compileAsync(scene, camera).catch(() => {});
             for (const f of flashes) f.mesh.visible = false;
         },
-        // one burst right there (a tap during the show)
-        burstAt: (x, y, dna, scale = 0.7) => burst(x, y, dna, scale),
-        // the show (onSalvo(k) as pack k's shells go up); onEnd once it's all out
-        play(dnas, { onSalvo, onEnd }) {
-            const fire = (at, k, x, y, scale, x0) => later(at, () => { onSalvo?.(k); launch(x, y, dnas[k], scale, x0); });
+        // a tap during the show: a quick shell from right under it, bursting there
+        shoot: (x, y, dna) => launch(x, y, { ...dna, tapped: true }, 0.9, x + rand(-0.03, 0.03) * W, 2600 * S),
+        // the show; onEnd once it's over
+        play(dnas, { onEnd }) {
+            const fire = (at, k, x, y, scale, x0) => later(at, () => launch(x, y, dnas[k], scale, x0));
             // the three at once, fanning out from the middle
             dnas.forEach((dna, k) => fire(0.3, k, W * (k - 1) * 0.3, H * (k === 1 ? 0.26 : 0.16), 0.95, 0));
             // a stream of the three over each other, never the same one twice in a row
@@ -394,7 +401,6 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             [9.6, 10.4, 11.2, 11.8].forEach((at, j) => later(at, () => mine(W * (j % 2 ? 0.25 : -0.25) + W * rand(-0.08, 0.08), dnas[j % 3], 28)));
             // the composition, three times, and the gold over it all
             later(12.7, () => {
-                dnas.forEach((_, k) => onSalvo?.(k));
                 launch(-W * 0.28, H * 0.12, { composite: dnas }, 0.9);
                 launch(W * 0.28, H * 0.12, { composite: dnas }, 0.9);
             });

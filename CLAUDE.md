@@ -142,7 +142,8 @@ packs land from there; `onShown` pauses Handheld's tick while it covers the wind
 A tap on a pack picks it up (a second canvas in front; the table's canvas gets a blur, eased in the tick) with a button to add it
 to the row bottom right: three packs fanned like a hand of cards (the same one more than once too; a fourth pushes the first out;
 a tap on the row takes the last off). No names on screen; its type is Nunito at 900, not the pixel font. With three, "Light them"
-sits over the row's foot (the packs behind it) and starts the show. A `multiply` div between the canvases is the night, its colour
+sits over the row's foot (the packs behind it): lit, the three fly off (the row is empty again) and the show starts; a tap in the
+sky sends a quick shell up from under it, bursting there (`shoot`). A `multiply` div between the canvases is the night, its colour
 the light the bursts throw (`sky.light`). `components/pyro.js` has each pack's DNA (pattern, colours measured from its label,
 trail, ending) and the sky: additive points with trails, one dense show of the three together (all from the ground: shells,
 fans, mines; a finale, three shells carrying all three, a gold curtain; it ends while the gold still hangs: what's left goes out

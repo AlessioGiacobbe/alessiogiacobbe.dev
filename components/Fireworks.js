@@ -77,7 +77,6 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     const [focus, setFocus] = useState(-1);       // the pack (its cover) picked up
     const [picked, setPicked] = useState([]);     // the pile's covers, bottom up, at most three
     const [showing, setShowing] = useState(false);
-    const [played, setPlayed] = useState(false);  // this selection has been lit already
 
     // the table opens as a circle from the origin, slowly (the packs land from there); it closes into it, quickly from the
     // first frame. A change of mind halfway goes on from where the circle is. Reduced motion: a short fade instead
@@ -242,9 +241,9 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
             const world = (cx, cy) => [cx - W / 2, innerHeight / 2 - cy];
             const middle = rect => world(rect.left + rect.width / 2, rect.top + rect.height / 2);
 
-            // in front: the pack picked up (it comes off the table, and goes back to it, or onto the pile), the pile (packs
-            // lying on each other any old how, knocked as theirs go up), the ones leaving it. A pose: where, turned how, how big
-            let clock = 0, held = null, showing = false, dark = 0, inked = false, tapped = 0;
+            // in front: the pack picked up (it comes off the table, and goes back to it, or into the row), the row, the ones
+            // leaving it (taken off, or lit: they fly up). A pose: where, turned how, how big. `shells`: the DNA being shown
+            let clock = 0, held = null, showing = false, dark = 0, inked = false, tapped = 0, shells = [];
             const pile = [], gone = [];
             const solid = cover => {
                 const mesh = new THREE.Mesh(packs[cover].geometry, new THREE.MeshStandardMaterial({ map: packs[cover].texture, roughness: 0.5, transparent: true }));
@@ -254,12 +253,12 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
             const drop = mesh => { mesh.removeFromParent(); mesh.material.dispose(); };
             const poseOf = m => ({ x: m.position.x, y: m.position.y, z: m.position.z, rx: m.rotation.x, ry: m.rotation.y, rz: m.rotation.z, s: m.scale.x, spin: 0 });
             const toward = (pose, goal, k) => { for (const key in goal) pose[key] += (goal[key] - pose[key]) * k; };
-            const place = (mesh, p, knock = 0) => {
-                mesh.position.set(p.x, p.y + 10 * knock, p.z);
-                mesh.rotation.set(p.rx - 0.5 * knock, p.ry + p.spin, p.rz);
+            const place = (mesh, p) => {
+                mesh.position.set(p.x, p.y, p.z);
+                mesh.rotation.set(p.rx, p.ry + p.spin, p.rz);
                 mesh.scale.setScalar(p.s);
             };
-            const report = () => { setPicked(pile.map(entry => entry.cover)); setPlayed(false); };
+            const report = () => setPicked(pile.map(entry => entry.cover));
 
             const pickUp = item => {
                 if (held || showing) return;
@@ -279,7 +278,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 if (pile.length >= 3) remove(0);
                 const shadow = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: halo, transparent: true, opacity: 0, depthWrite: false }));
                 top.add(shadow);
-                pile.push({ cover: held.cover, mesh: held.mesh, shadow, pose: { ...held.pose, spin: 0 }, knock: 0, knockV: 0 });
+                pile.push({ cover: held.cover, mesh: held.mesh, shadow, pose: { ...held.pose, spin: 0 } });
                 // the table gets its pack back (one like it is on the pile now)
                 Object.assign(held.item, { lifted: false, back: clock });
                 held = null;
@@ -296,18 +295,18 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
             const finish = () => {
                 showing = false;
                 setShowing(false);
-                setPlayed(true);
             };
             const launch = () => {
                 if (pile.length < 3 || showing) return;
                 putBack();
                 showing = true;
                 setShowing(true);
-                sky.play(pile.map(entry => DNA[COVERS[entry.cover]]), {
-                    onSalvo: k => { if (pile[k]) pile[k].knockV += 6; },
-                    // the last shells are still falling: they go out, quickly, and the light comes back
-                    onEnd: () => { sky.stop(); finish(); },
-                });
+                shells = pile.map(entry => DNA[COVERS[entry.cover]]);
+                // lit, they're spent: off they fly, one after the other, and the row is empty again
+                pile.splice(0).forEach((entry, i) => gone.push({ cover: entry.cover, mesh: entry.mesh, shadow: entry.shadow, pose: entry.pose, at: clock + i * 0.08, up: true }));
+                report();
+                // (the last shells are still falling when it's over: they go out, quickly, and the light comes back)
+                sky.play(shells, { onEnd: () => { sky.stop(); finish(); } });
             };
             const stop = () => {
                 if (!showing) return;
@@ -318,11 +317,11 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
 
             const onDown = e => {
                 if (e.button > 0) return;
-                // lit: a tap bursts one of the three there (not too often); a pack picked up: a tap anywhere puts it back
+                // lit: a tap sends one of the three up to burst there (not too often); a pack picked up: a tap anywhere puts it back
                 if (showing) {
-                    if (clock - tapped > 0.25 && pile.length) {
+                    if (clock - tapped > 0.2) {
                         tapped = clock;
-                        sky.burstAt(...world(e.clientX, e.clientY), DNA[COVERS[pile[Math.floor(Math.random() * pile.length)].cover]]);
+                        sky.shoot(...world(e.clientX, e.clientY), shells[Math.floor(Math.random() * shells.length)]);
                     }
                     return;
                 }
@@ -571,7 +570,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     }
                     if (held) place(held.mesh, p);
                 }
-                // the row: fanned like a hand of cards, each a little over the one on its left (floating; knocked as theirs go up),
+                // the row: fanned like a hand of cards, each a little over the one on its left (floating),
                 // its shadow down and right of it; and the ones leaving it. Nearer the camera than the table, a pack would be seen
                 // further out from the window's middle: it's moved in by as much
                 const shade = (sh, p, cover, k) => {
@@ -586,12 +585,13 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     const z = i * 0.2 * s, near = 1 - z / camera.position.z;
                     const x = cx + d * r.width * 0.27, y = cy - d * d * r.height * 0.05 + (motion ? 1.5 * Math.sin(time * 1.1 + i * 2) : 0);
                     toward(entry.pose, { x: x * near, y: camera.position.y + (y - camera.position.y) * near, z, rx: 0.1, ry: -0.12, rz: -0.2 * d, s, spin: 0 }, ease);
-                    [entry.knock, entry.knockV] = spring(entry.knock, entry.knockV, 0, 260, 13, dt);
-                    place(entry.mesh, entry.pose, entry.knock);
+                    place(entry.mesh, entry.pose);
                     shade(entry.shadow, entry.pose, entry.cover, 1);
                 });
                 for (let i = gone.length - 1; i >= 0; i--) {
-                    const g = gone[i], f = clamp((time - g.at) / 0.25), p = { ...g.pose, y: g.pose.y + 30 * easeOut(f), s: g.pose.s * (1 - 0.3 * easeOut(f)) };
+                    // taken off: it rises a little as it fades; lit: it takes off, faster and faster, up out of sight
+                    const g = gone[i], f = clamp((time - g.at) / (g.up ? 0.6 : 0.25));
+                    const p = { ...g.pose, y: g.pose.y + (g.up ? 0.9 * H * f * f : 30 * easeOut(f)), s: g.pose.s * (1 - (g.up ? 0.15 : 0.3) * easeOut(f)) };
                     place(g.mesh, p);
                     shade(g.shadow, p, g.cover, 1 - f);
                     g.mesh.material.opacity = 1 - f;
@@ -626,7 +626,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 // the row lies on the table (one canvas to draw, not two) but while the table is blurred or it's night, when it's
                 // in front. The table isn't drawn once it's all blurred or under the night: it's still, and unseen, there
                 const home = blurred > 0 || dark > 0 ? top : scene;
-                for (const entry of pile) if (entry.mesh.parent !== home) home.add(entry.mesh, entry.shadow);
+                for (const entry of [...pile, ...gone]) if (entry.mesh.parent !== home) home.add(entry.mesh, entry.shadow);
                 if (dark < 0.98 && blurred < 1) renderer.render(scene, camera);
                 const ink = held || gone.length || dark > 0 || sky.busy() || (pile.length && home === top);
                 if (ink) front.render(top, camera);
@@ -689,7 +689,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     {picked.length === 3 && !showing && focus < 0 ? (
                         <button key="go" type="button" onClick={() => api.current?.launch()}
                             className="settle pointer-events-auto rounded-full bg-[#ea580c] px-6 py-2.5 text-lg font-black leading-none tracking-tight text-white shadow-[0_4px_0_#9a3412,0_10px_24px_rgb(154_52_18/0.35)] transition-[transform,box-shadow] duration-100 active:translate-y-[3px] active:shadow-[0_1px_0_#9a3412,0_4px_12px_rgb(154_52_18/0.3)]">
-                            {played ? t('fireworks_again') : t('fireworks_launch')}
+                            {t('fireworks_launch')}
                         </button>
                     ) : picked.length > 0 && picked.length < 3 && (
                         <p key={picked.length} className="settle rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-[#4a3f30] shadow">

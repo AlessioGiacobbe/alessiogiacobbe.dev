@@ -161,7 +161,6 @@
     "fireworks_add": "Add to the selection",
     "fireworks_pick": "Pick 3 fireworks: {{n}}/3",
     "fireworks_launch": "Light them!",
-    "fireworks_again": "Again!",
     "fireworks_remove_named": "Remove {{name}}",
     "loading": "Powering on",
     "chat": {
