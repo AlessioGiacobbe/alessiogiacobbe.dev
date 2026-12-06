@@ -4,8 +4,9 @@ import { canvasTexture, studio } from './Handheld';
 
 // /fireworks: an endless grid of firework packs lying on a cream table, tilted, each row half a step along from the last.
 // As on a watch's app grid, the packs are full size in the middle of the window and get smaller, and drawn in, towards
-// its edges, where they fade out; the ones coming in fade in the same way, so the grid has no end. They float, lean the
-// way the grid moves and turn their sides out towards the edges; a press knocks one back on a spring, as on the console.
+// its edges, where they fade out; the ones coming in fade in the same way, so the grid has no end. They float, follow the
+// grid's moving like grass in the wind (where it's held first, then further and further off, each swaying after it) and
+// turn their sides out towards the edges; a press knocks one back on a spring, as on the console.
 // Drag, swipe, the wheel (two fingers) or the arrows move it; Esc or the chip goes back.
 // `open` brings it in: the table opens as a circle from `origin` (where the head was tapped; without, it's just there)
 // and the packs land from there outwards; closing plays it backwards, into the same point. onShown(true) once it covers
@@ -17,15 +18,16 @@ const url = name => `/covers/${name}.webp`;   // made by scripts/covers.mjs
 export const preload = () => COVERS.forEach(name => { new Image().src = url(name); });
 
 const TILT = -0.24;                 // the grid's tilt (radians)
-const PX = 0.8, PY = 1.16;          // the grid's step along a row and between rows, in packs (a pack's long side is about 1)
+const PX = 0.96, PY = 1.36;         // the grid's step along a row and between rows, in packs (a pack's long side is about 1)
 const DEPTH = 0.14;                 // a pack's thickness
 const CORE = 0.28, SOFT = 0.86;      // the squeeze: full size within CORE of the window's half size, then drawn in towards CORE + SOFT
 const FAR = 1.9;                    // where (before the squeeze) a pack has faded out
 const FOV = 22;
+const WAVE = 1400;                  // the wind: how fast (px/s) the grid's moving spreads from where it's held
+const LAG = 0.32;                   // and how far behind (in packs) one can be
 const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';   // globals.css --ease-in-out
 
 const clamp = x => Math.max(0, Math.min(1, x));
-const within = (x, max) => Math.max(-max, Math.min(max, x));
 const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
 const easeBack = x => { const u = clamp(x) - 1; return 1 + 2.5 * u * u * u + 1.5 * u * u; };
 // which label a cell gets: the same one again is at least four packs away, never next to itself
@@ -141,7 +143,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 item.mesh.geometry = pack.geometry;
                 item.mesh.material.map = pack.texture;
                 item.mesh.visible = item.shadow.visible = true;
-                return Object.assign(item, { phase: hash(a, b) * Math.PI * 2, lift: 0, liftV: 0, knock: 0, knockV: 0, kx: 0, ky: 0 });
+                return Object.assign(item, { phase: hash(a, b) * Math.PI * 2, lift: 0, liftV: 0, knock: 0, knockV: 0, kx: 0, ky: 0, ox: 0, oxV: 0, oy: 0, oyV: 0 });
             };
 
             // the canvas, and in it the window (all of it but on iOS, where the layer runs under Safari's bars)
@@ -166,8 +168,19 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
             addEventListener('scroll', resize);   // iOS: the page is held scrolled (Handheld), which moves the window down the layer
             resize();
 
-            // where the grid is (px, y up), how fast it's going, and how much the packs lean with it
-            const pan = { x: 0, y: 0 }, vel = { x: 0, y: 0 }, was = { x: 0, y: 0 }, lean = { x: 0, y: 0 };
+            // where the grid is (px, y up) and how fast it's going
+            const pan = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
+            // the grid's last moments (where it was, when) and where the wind starts: where it's held, or was last
+            const trail = [];
+            let wind = [0, 0];
+            const panAt = t => {
+                let lo = 0, hi = trail.length - 1;
+                if (hi < 0 || t >= trail[hi].t) return pan;
+                if (t <= trail[0].t) return trail[0];
+                while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (trail[mid].t < t) lo = mid; else hi = mid; }
+                const a = trail[lo], b = trail[hi], k = (t - a.t) / (b.t - a.t || 1);
+                return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+            };
             let drag = null, pointer = null;
             const cos = Math.cos(TILT), sin = Math.sin(TILT);
             // the pack at a point (world px), as last drawn
@@ -186,6 +199,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 el.setPointerCapture(e.pointerId);
                 drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, t: performance.now(), moved: 0 };
                 vel.x = vel.y = 0;
+                wind = world(e.clientX, e.clientY);
                 el.style.cursor = 'grabbing';
             };
             const onMove = e => {
@@ -194,6 +208,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 const t = performance.now(), dx = e.clientX - drag.lastX, dy = e.clientY - drag.lastY, gap = Math.max(8, t - drag.t) / 1000;
                 pan.x += dx;
                 pan.y -= dy;
+                wind = world(e.clientX, e.clientY);
                 vel.x += (dx / gap - vel.x) * 0.4;
                 vel.y += (-dy / gap - vel.y) * 0.4;
                 drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
@@ -217,6 +232,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 pan.x -= e.deltaX * k;
                 pan.y += e.deltaY * k;
                 vel.x = vel.y = 0;
+                wind = world(e.clientX, e.clientY);
             };
             const onKey = e => {
                 if (!live.current.open) return;
@@ -224,6 +240,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
                 if (!step) return;
                 e.preventDefault();
+                wind = [0, 0];
                 vel.x += step[0] * 1100;
                 vel.y += step[1] * 1100;
             };
@@ -256,11 +273,8 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                     vel.x *= f;
                     vel.y *= f;
                 } else if (now - drag.t > 50) vel.x = vel.y = 0;
-                const k = Math.min(1, dt * 8);
-                lean.x += (within((pan.x - was.x) / Math.max(dt, 0.001) / 3000, 0.4) - lean.x) * k;
-                lean.y += (within((pan.y - was.y) / Math.max(dt, 0.001) / 3000, 0.4) - lean.y) * k;
-                was.x = pan.x;
-                was.y = pan.y;
+                trail.push({ t: time, x: pan.x, y: pan.y });
+                while (trail[0].t < time - 1.5) trail.shift();
                 const hover = pointer && !drag ? under(...pointer) : null;
 
                 // the cells that can show: the window, FAR times over, in the grid's own steps
@@ -275,9 +289,25 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 for (let b = Math.floor(gy0 / sy); b <= Math.ceil(gy1 / sy); b++) {
                     for (let a = Math.floor(gx0 / sx - b / 2); a <= Math.ceil(gx1 / sx - b / 2); a++) {
                         const gx = (a + b / 2) * sx, gy = b * sy;
-                        const x = gx * cos - gy * sin + pan.x, y = gx * sin + gy * cos + pan.y;
+                        let x = gx * cos - gy * sin + pan.x, y = gx * sin + gy * cos + pan.y;
+                        if (Math.sqrt(Math.sqrt((x / (W / 2)) ** 4 + (y / (H / 2)) ** 4)) > FAR + LAG) continue;
+                        const key = `${a},${b}`;
+                        const item = items.get(key) ?? items.set(key, take(a, b)).get(key);
+                        // the wind: it's where the grid was a moment ago, the further from where it started the longer (a little
+                        // way behind at most), and sways after it on a loose spring
+                        if (motion) {
+                            const then = panAt(time - Math.hypot(x - wind[0], y - wind[1]) / WAVE);
+                            let ox = then.x - pan.x, oy = then.y - pan.y;
+                            const far = Math.hypot(ox, oy) / (LAG * unit);
+                            if (far > 1) { ox /= far; oy /= far; }
+                            [item.ox, item.oxV] = spring(item.ox, item.oxV, ox, 70, 6.5, dt);
+                            [item.oy, item.oyV] = spring(item.oy, item.oyV, oy, 70, 6.5, dt);
+                            x += item.ox;
+                            y += item.oy;
+                        }
                         const qx = x / (W / 2), qy = y / (H / 2), r = Math.sqrt(Math.sqrt(qx ** 4 + qy ** 4));
                         if (r > FAR) continue;
+                        seen.add(key);
                         // the squeeze: past CORE drawn in towards CORE + SOFT, and smaller (along the radius and across it)
                         let pull = 1, size = 1;
                         if (r > CORE) {
@@ -285,9 +315,6 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                             pull = (CORE + SOFT * th) / r;
                             size = Math.sqrt((1 - th * th) * pull);
                         }
-                        const key = `${a},${b}`;
-                        const item = items.get(key) ?? items.set(key, take(a, b)).get(key);
-                        seen.add(key);
                         const px = x * pull, py = y * pull, ph = item.phase;
                         let alpha = 1 - clamp((r - 1.15) / (FAR - 1.15));
 
@@ -317,8 +344,8 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                         const m = item.mesh;
                         m.position.set(px, py, unit * (0.025 * float + 0.1 * item.lift - 0.12 * item.knock + 0.9 * fall - 0.5 * (1 - size)));
                         m.rotation.set(
-                            -0.3 * qy * pull + 0.6 * lean.y + (motion ? 0.035 * Math.sin(time * 0.7 + ph * 1.3) : 0) + 0.2 * item.lift * tipX - 0.35 * item.knock * item.ky,
-                            0.3 * qx * pull - 0.6 * lean.x + (motion ? 0.035 * Math.sin(time * 0.6 + ph * 0.7) : 0) + 0.2 * item.lift * tipY + 0.35 * item.knock * item.kx,
+                            -0.3 * qy * pull - (0.9 * item.oy) / unit + (motion ? 0.035 * Math.sin(time * 0.7 + ph * 1.3) : 0) + 0.2 * item.lift * tipX - 0.35 * item.knock * item.ky,
+                            0.3 * qx * pull + (0.9 * item.ox) / unit + (motion ? 0.035 * Math.sin(time * 0.6 + ph * 0.7) : 0) + 0.2 * item.lift * tipY + 0.35 * item.knock * item.kx,
                             TILT + spin + (item.pack.turned ? Math.PI / 2 : 0),
                         );
                         m.scale.setScalar(unit * s);
@@ -370,7 +397,7 @@ export default function Fireworks({ open, origin, back, onShown, onClose, onFail
                 renderer.dispose();
                 el.replaceChildren();
             };
-        })().catch(() => !disposed && onFail?.());
+        })().catch(err => { console.error("[fireworks]", err); if (!disposed) onFail?.(); });
 
         return () => { disposed = true; wake.current = null; cleanup(); };
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
