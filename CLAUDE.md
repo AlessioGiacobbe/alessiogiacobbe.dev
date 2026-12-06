@@ -57,7 +57,8 @@ pages/index.js           — `view` (menu / projects / work / chat / stack / the
   │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`), the head
   │                        small in a strip on its left (`chatting`)
   └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
-        ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
+        ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden; a finger
+        │                  scrolls it in JS (touch-action: none, no bounce): iOS's native scroller misbehaves in the turned, zoomed screen
         ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
         ├── ChatSection  — the chat (lazy-loaded): a ruled sheet (128x96 pixels at 2x, text on its first line), tools on the
         │                  left, send / copy / clear on the right; replaces ScrollPane and the title bar
