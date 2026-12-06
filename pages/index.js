@@ -10,8 +10,10 @@ import ScrollPane from '../components/ScrollPane';
 import ThemesSection, { DEFAULT_THEME, DEFAULT_SHELL, THEMES, SHELLS, paint } from '../components/ThemesSection';
 import { BACKDROPS, DEFAULT_BACKDROP } from '../components/backdrop';
 
-// the chat loads when it's opened, not with the page
+// the chat loads when it's opened, not with the page; so do the fireworks
 const ChatSection = lazy(() => import('../components/ChatSection'));
+const Fireworks = lazy(() => import('../components/Fireworks'));
+const FIREWORKS = /\/fireworks$/;   // /fireworks and /it/fireworks
 
 const EMAIL = 'giacobbealessio@gmail.com';
 const GITHUB = 'https://github.com/AlessioGiacobbe';
@@ -97,7 +99,7 @@ function Contacts({ t }) {
     );
 }
 
-export default function Home() {
+export default function Home({ path }) {
     const { t, lang, switchTo } = useTranslation('index');
     const top = useRef(null);
     const bottom = useRef(null);
@@ -117,6 +119,14 @@ export default function Home() {
     const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
     const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
     const names = useRef(null);                        // chat/src/protocol.js, loaded after the page
+    // /fireworks: over the console, at its own address. Opened by ten taps on the head; `fwOrigin` is where (none: the
+    // page was loaded there). Mounted (in the browser only) from the first time it opens; `fwShown` once it covers the window
+    const [fw, setFw] = useState(() => FIREWORKS.test(path ?? ''));
+    const [fwUsed, setFwUsed] = useState(false);
+    useEffect(() => { if (fw) setFwUsed(true); }, [fw]);
+    const [fwOrigin, setFwOrigin] = useState(null);
+    const [fwShown, setFwShown] = useState(false);
+    const taps = useRef({ n: 0, at: 0 });
     const years = new Date().getFullYear() - 2019;
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
@@ -141,6 +151,34 @@ export default function Home() {
         if (name === 'btn_x') setView('menu');
         if (name === 'btn_y') setView('themes');
     }, [step]);
+
+    const openFireworks = useCallback(at => {
+        setFwOrigin(at);
+        setFw(true);
+        history.pushState({ fireworks: true }, '', `${lang === 'it' ? '/it' : ''}/fireworks`);
+    }, [lang]);
+    // back where it was opened from; loaded there, to the console's page
+    const closeFireworks = useCallback(() => {
+        if (history.state?.fireworks) return history.back();
+        history.pushState(null, '', lang === 'it' ? '/it' : '/');
+        setFw(false);
+    }, [lang]);
+    useEffect(() => {
+        const onPop = () => {
+            setFwOrigin(at => at ?? { x: innerWidth / 2, y: innerHeight / 2 });
+            setFw(FIREWORKS.test(location.pathname));
+        };
+        addEventListener('popstate', onPop);
+        return () => removeEventListener('popstate', onPop);
+    }, []);
+    // ten taps on the head, each soon after the last (from the fifth the labels start downloading)
+    const tapHead = e => {
+        const tap = taps.current, now = performance.now();
+        tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
+        tap.at = now;
+        if (tap.n === 5) import('../components/Fireworks').then(m => m.preload(), () => {});
+        if (tap.n === 10) { tap.n = 0; openFireworks({ x: e.clientX, y: e.clientY }); }
+    };
 
     // the favourite colour and the console's colour are remembered on this device
     useEffect(() => {
@@ -193,6 +231,7 @@ export default function Home() {
         // the keyboard plays the buttons too: arrows are the d-pad, Enter is A, Esc is B
         const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
         const onKey = e => {
+            if (fw) return;   // the fireworks have their own keys
             if (e.target.closest?.('input, textarea')) return;   // typing (the chat) is just typing
             // browsing consoles: arrows move the carousel, Enter picks, Esc puts it back as it was
             if (browsing) {
@@ -211,7 +250,7 @@ export default function Home() {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [button, browsing, centre, pickShell]);
+    }, [button, browsing, centre, pickShell, fw]);
 
     // the system menu: a long slot panel, two app panels side by side, a second slot, small icons at the bottom
     const panel = (key, className, children, i) => (
@@ -229,7 +268,7 @@ export default function Home() {
             <h1 className="visually-hidden">Alessio Giacobbe</h1>
 
             {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
-                cards={cards} card={card} backdrop={backdrop}
+                cards={cards} card={card} backdrop={backdrop} paused={fwShown}
                 onToggle={toggle} onButton={button} onPickShell={pickShell} onBrowse={browseShells}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
@@ -261,7 +300,7 @@ export default function Home() {
                     {/* in the chat the top screen shows its history (ChatSection renders into it); the head, small, keeps the
                         strip on the left (Handheld moves it there) */}
                     {view === 'chat' ? <div ref={setChatTop} className={`flex min-h-0 flex-1 flex-col ${noGL ? 'ds-grid' : 'pl-[60px]'}`} /> : <>
-                        <div role="img" aria-label={t('portrait_alt')} className="min-h-0 flex-1 py-1">
+                        <div role="img" aria-label={t('portrait_alt')} onClick={tapHead} className="min-h-0 flex-1 touch-manipulation py-1">
                             {noGL && (
                                 <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
                             )}
@@ -325,6 +364,16 @@ export default function Home() {
                 </Screen>
             </div>
 
+            {/* loaded at /fireworks, the table covers the page from the first paint, until the fireworks are drawn over it */}
+            {fw && !fwOrigin && !fwShown && <div className="fireworks scene fixed inset-0 z-30" />}
+            {fwUsed && (
+                <Suspense fallback={null}>
+                    <Fireworks open={fw} origin={fwOrigin} back={t('fireworks_back')} onShown={setFwShown} onClose={closeFireworks} onFail={closeFireworks} />
+                </Suspense>
+            )}
+            {import.meta.env.DEV && !fw && (
+                <button type="button" onClick={e => openFireworks({ x: e.clientX, y: e.clientY })} className="pixel fixed bottom-3 right-3 z-20 rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-xs">fireworks</button>
+            )}
         </>
     );
 }

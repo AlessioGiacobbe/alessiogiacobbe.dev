@@ -23,10 +23,11 @@ export default {
         // the visitors' chat (chat/README.md): a WebSocket to one room, and the admin's deletes
         if (url.pathname === '/api/chat') return handleChat(request, env);
 
-        // a first visit to / from a browser that prefers Italian goes to /it; the language switch's cookie wins over the header
-        if (url.pathname === '/') {
+        // a first visit to / (or /fireworks) from a browser that prefers Italian goes to /it (/it/fireworks); the language
+        // switch's cookie wins over the header
+        if (url.pathname === '/' || url.pathname === '/fireworks') {
             const lang = request.headers.get('Cookie')?.match(/(?:^|;\s*)lang=(en|it)\b/)?.[1] ?? preferred(request.headers.get('Accept-Language'));
-            if (lang === 'it') return new Response(null, { status: 307, headers: { Location: `/it${url.search}` } });
+            if (lang === 'it') return new Response(null, { status: 307, headers: { Location: `/it${url.pathname === '/' ? '' : url.pathname}${url.search}` } });
         }
 
         const response = await env.ASSETS.fetch(request);
