@@ -1,6 +1,8 @@
 // The fireworks in the packs (/fireworks). Each pack has its DNA: the pattern its shell bursts in, the colours its stars burn
-// with, what they leave behind them and how they end. Three packs make a show: each one's salvo in turn, a finale of all
-// three, then one shell that carries the three together (the first in the middle, the last outside): the composition.
+// with, what they leave behind them and how they end. Three packs make one show, all together from the start: the three
+// fanning out at once, then a stream of their shells over each other, with fans and mines from the ground, a finale that
+// gets thicker and thicker, three shells that each carry all three (the first in the middle, the last outside: the
+// composition) and a curtain of gold over everything to close.
 // The sky is additive points (a bright core and a glow, streaked along their way) over everything; `light` is how much,
 // and of what colour, light the bursts are throwing on the table right now (the page tints the scene with it).
 
@@ -14,36 +16,35 @@ export const COLORS = {
 // colors: its stars' colours; change: the colour they turn halfway; pistil: a small burst inside; second: a second break
 // trail: glitter, silver (sparks falling off) or willow (long golden drapes); end: crackle, crossette (each star splits in
 // four) or strobe (the stars blink); fish: the stars wriggle; size: how big; flash: how bright the burst's flash is.
-// The colours come from each label's own (measured), the rest from its name. `style` names it (locales: fireworks_styles)
+// The colours come from each label's own (measured), the rest from its name
 export const DNA = {
-    'air-travel': { style: 'ring', pattern: 'ring', colors: ['blue', 'yellow'], pistil: 'red' },
-    'atomic': { style: 'brocade', colors: ['green'], change: 'orange', trail: 'willow', size: 1.25 },
-    'beast-crackers': { style: 'crackle', colors: ['green', 'white'], end: 'crackle' },
-    'big-apple-bomb': { style: 'peony', colors: ['red'], pistil: 'green', size: 1.1 },
-    'black-bat': { style: 'crossette', colors: ['orange', 'yellow'], end: 'crossette' },
-    'cherry': { style: 'bouquet', pattern: 'bouquet', colors: ['red'], pistil: 'teal' },
-    'double-voice': { style: 'double', colors: ['blue'], second: ['white', 'red'] },
-    'eagle-rocket': { style: 'palm', pattern: 'palm', colors: ['green', 'white'], trail: 'glitter' },
-    'hot-giraffe': { style: 'strobe', colors: ['red', 'white'], end: 'strobe' },
-    'kwong-man-loong': { style: 'willow', colors: ['gold'], trail: 'willow', size: 1.2 },
-    'mad-dog': { style: 'fish', colors: ['yellow', 'red'], fish: true },
-    'magical-shots': { style: 'changer', colors: ['red', 'yellow'], change: 'blue' },
-    'phoenix-rocket': { style: 'chrysanthemum', colors: ['orange', 'gold'], trail: 'glitter' },
-    'poha': { style: 'heart', pattern: 'heart', colors: ['pink', 'red'], pistil: 'yellow' },
-    'super-charged': { style: 'glitter', colors: ['blue', 'purple'], trail: 'silver', end: 'crackle' },
-    'super-flash': { style: 'salute', colors: ['white'], end: 'strobe', second: ['red', 'blue'], flash: 1.6 },
-    'thunder-bomb': { style: 'thunder', colors: ['blue'], second: ['gold'], end: 'crackle', flash: 1.6 },
-    'wong-kwong-hing': { style: 'saturn', pattern: 'saturn', colors: ['orange'], ring: 'blue' },
+    'air-travel': { pattern: 'ring', colors: ['blue', 'yellow'], pistil: 'red' },
+    'atomic': { colors: ['green'], change: 'orange', trail: 'willow', size: 1.25 },
+    'beast-crackers': { colors: ['green', 'white'], end: 'crackle' },
+    'big-apple-bomb': { colors: ['red'], pistil: 'green', size: 1.1 },
+    'black-bat': { colors: ['orange', 'yellow'], end: 'crossette' },
+    'cherry': { pattern: 'bouquet', colors: ['red'], pistil: 'teal' },
+    'double-voice': { colors: ['blue'], second: ['white', 'red'] },
+    'eagle-rocket': { pattern: 'palm', colors: ['green', 'white'], trail: 'glitter' },
+    'hot-giraffe': { colors: ['red', 'white'], end: 'strobe' },
+    'kwong-man-loong': { colors: ['gold'], trail: 'willow', size: 1.2 },
+    'mad-dog': { colors: ['yellow', 'red'], fish: true },
+    'magical-shots': { colors: ['red', 'yellow'], change: 'blue' },
+    'phoenix-rocket': { colors: ['orange', 'gold'], trail: 'glitter' },
+    'poha': { pattern: 'heart', colors: ['pink', 'red'], pistil: 'yellow' },
+    'super-charged': { colors: ['blue', 'purple'], trail: 'silver', end: 'crackle' },
+    'super-flash': { colors: ['white'], end: 'strobe', second: ['red', 'blue'], flash: 1.6 },
+    'thunder-bomb': { colors: ['blue'], second: ['gold'], end: 'crackle', flash: 1.6 },
+    'wong-kwong-hing': { pattern: 'saturn', colors: ['orange'], ring: 'blue' },
 };
 
-// the colours in a pack's DNA, in order, once each (its trail's too)
-export const genes = dna => [...new Set([...dna.colors, dna.change, dna.pistil, ...(dna.second ?? []), dna.ring,
-    dna.trail === 'silver' ? 'white' : dna.trail && 'gold'].filter(Boolean))];
-export const css = name => `rgb(${COLORS[name].map(v => Math.round(v * 255)).join(' ')})`;
+// the show's last shells: gold willows hanging over the whole sky
+const GOLD = { colors: ['gold'], trail: 'willow', size: 1.35 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
-const CAP = 7000;          // particles at most (the sky stays light on a phone)
-const DOTS = 60000;        // points drawn at most (a particle and its trail)
+const CAP = 9000;          // particles at most (the sky stays light on a phone); the sparks they shed stop at EMBERS
+const EMBERS = 6500;
+const DOTS = 80000;        // points drawn at most (a particle and its trail)
 const TAIL = 12;           // frames of a star's trail (where it was: the eye keeps a bright spark's path a moment)
 const DRAG = 2.6;          // a star's air resistance (1/s): it slows down to a stop about where its shell's radius is
 
@@ -51,6 +52,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
     // the points: position, colour and brightness, size (CSS px)
     const pos = new Float32Array(DOTS * 3), tint = new Float32Array(DOTS * 4), size = new Float32Array(DOTS);
     const geometry = new THREE.BufferGeometry();
+    geometry.setDrawRange(0, 0);   // nothing drawn until there's something
     for (const [name, array, n] of [['position', pos, 3], ['tint', tint, 4], ['size', size, 1]])
         geometry.setAttribute(name, new THREE.BufferAttribute(array, n).setUsage(THREE.DynamicDrawUsage));
     const material = new THREE.ShaderMaterial({
@@ -96,7 +98,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
     g.fillRect(0, 0, 128, 128);
     const disc = new THREE.CanvasTexture(canvas);
     const plane = new THREE.PlaneGeometry(1, 1);
-    const flashes = Array.from({ length: 8 }, () => {
+    const flashes = Array.from({ length: 12 }, () => {
         const mesh = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: disc, transparent: true, depthTest: false, depthWrite: false,
             blending: THREE.AdditiveBlending, toneMapped: false }));
         mesh.renderOrder = 9;
@@ -106,6 +108,8 @@ export function createSky(THREE, scene, { motion = true } = {}) {
     });
 
     let W = 1, H = 1, S = 1, R = 200, time = 0, end = null, drawn = 0;
+    // quality, 1 down to 0.45: fewer stars and sparks while the frames come slower than about 50 a second
+    let q = 1, slow = 1 / 60;
     const parts = [], events = [], lights = [];
     const light = { r: 0, g: 0, b: 0, x: 0, y: 0 };
     const later = (delay, fn) => events.push({ at: time + delay, fn });
@@ -119,7 +123,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
         drag: dna.trail === 'willow' ? DRAG * 0.75 : DRAG, grav: 60 * S * (dna.trail === 'willow' ? 0.6 : 1),
         trail: dna.trail, end: dna.end, fish: dna.fish, split: dna.end === 'crossette' ? 0.45 : 0, acc: 0,
     });
-    const ember = (p, color, life, spread, drag, grav) => add({
+    const ember = (p, color, life, spread, drag, grav) => parts.length < EMBERS && add({
         kind: 'ember', x: p.x, y: p.y, vx: p.vx * 0.12 + rand(-spread, spread), vy: p.vy * 0.12 + rand(-spread, spread),
         age: 0, life, size: 6 * Math.max(0.8, S), c: color, drag, grav, z: 0,
     });
@@ -137,7 +141,7 @@ export function createSky(THREE, scene, { motion = true } = {}) {
     };
 
     // the shells' patterns: where each star is sent (in 3D, seen from the front: a sphere is denser at its rim)
-    const sphere = (x, y, r, colors, dna, n = Math.round(120 * Math.sqrt(r / R))) => {
+    const sphere = (x, y, r, colors, dna, n = Math.round(120 * q * Math.sqrt(r / R))) => {
         const tilt = Math.random() * 6.28, turn = Math.random() * 6.28;
         for (let i = 0; i < n; i++) {
             const u = 1 - (2 * (i + 0.5)) / n, s = Math.sqrt(1 - u * u), a = i * 2.39996 + turn;
@@ -205,16 +209,30 @@ export function createSky(THREE, scene, { motion = true } = {}) {
         });
     };
 
-    // a shell goes up from the bottom of the window (its trail of sparks behind it) and bursts at its top, at (x, y)
-    const launch = (x, y, dna, scale = 1) => {
-        const g = 700 * S, x0 = x + rand(-0.05, 0.05) * W, y0 = -H / 2 - 10;
+    // a shell goes up from the bottom of the window (from x0: its trail of sparks behind it) and bursts at its top, at (x, y)
+    const launch = (x, y, dna, scale = 1, x0 = x + rand(-0.05, 0.05) * W) => {
+        const g = 700 * S, y0 = -H / 2 - 10;
         const vy = Math.sqrt(2 * g * (y - y0)), t = vy / g;
         add({ kind: 'shell', x: x0, y: y0, vx: (x - x0) / t, vy, age: 0, life: t + 1, size: 10 * Math.max(0.8, S), c: COLORS.gold, hist: [],
             drag: 0, grav: g, z: 0, trail: 'shell', acc: 0, dna, scale });
     };
+    // a mine: a fountain of stars thrown up from the ground at x, glittering, that burn out high in the sky
+    const mine = (x, dna, n = 36) => {
+        const y0 = -H / 2 - 10;
+        flash(x, y0, R * 0.5, COLORS[dna.colors[0]], 0.6);
+        for (let i = 0, m = Math.round(n * q); i < m; i++) {
+            const a = Math.PI / 2 + rand(-0.45, 0.45), v = H * rand(1.1, 1.6);
+            add({ kind: 'star', x: x + rand(-6, 6) * S, y: y0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, z: 0.2, age: 0, phase: Math.random() * 6.28,
+                life: rand(1.4, 1.9), size: 13 * Math.max(0.8, S), c: COLORS[dna.colors[i % dna.colors.length]], hist: [],
+                drag: 1.3, grav: 240 * S, trail: 'glitter', acc: 0 });
+        }
+    };
 
     const update = (dt, now) => {
         time = now;
+        slow += (dt - slow) * Math.min(1, dt * 2);
+        if (slow > 1 / 48) q = Math.max(0.45, q - dt * 0.4);
+        else if (slow < 1 / 57) q = Math.min(1, q + dt * 0.1);
         for (let i = events.length - 1; i >= 0; i--) if (events[i].at <= time) events.splice(i, 1)[0].fn();
         for (let i = parts.length - 1; i >= 0; i--) {
             const p = parts[i];
@@ -250,8 +268,8 @@ export function createSky(THREE, scene, { motion = true } = {}) {
                 p.life = p.age;   // this one stops here
             }
             if (p.trail) {
-                const t = p.trail, rate = t === 'willow' ? 40 : t === 'palm' ? 70 : t === 'shell' ? 80 : 30;
-                p.acc += dt * rate;
+                const t = p.trail, rate = t === 'willow' ? 18 : t === 'palm' ? 50 : t === 'shell' ? 60 : 24;
+                p.acc += dt * rate * q;
                 for (; p.acc >= 1; p.acc--) {
                     if (t === 'willow') ember(p, [1, 0.55, 0.18], rand(1, 1.8), 8 * S, 2, 22 * S);
                     else if (t === 'silver') ember(p, [0.85, 0.9, 1], rand(0.25, 0.6), 22 * S, 3, 40 * S);
@@ -321,16 +339,19 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             f.mesh.material.color.setRGB(...f.color.map(v => 0.4 + 0.6 * v)).multiplyScalar(Math.min(1, k));
         }
 
-        // the light on the table: each burst's flash (not with reduced motion) and then the glow of its stars as they burn
-        let best = 0;
-        light.r = light.g = light.b = 0;
+        // the light on the table: each burst's flash (not with reduced motion) and then the glow of its stars as they burn,
+        // smoothed (with many bursts at once it would flicker), round the brightest
+        let best = 0, r = 0, gr = 0, b = 0, x = light.x, y = light.y;
         for (let i = lights.length - 1; i >= 0; i--) {
             const l = lights[i], age = time - l.at;
             if (age > 3) { lights.splice(i, 1); continue; }
             const k = l.strength * ((motion ? 0.55 * Math.exp(-age * 7) : 0) + 0.3 * Math.exp(-age * 1.1) * Math.min(1, age * 8));
-            light.r += l.color[0] * k; light.g += l.color[1] * k; light.b += l.color[2] * k;
-            if (k > best) { best = k; light.x = l.x; light.y = l.y; }
+            r += l.color[0] * k; gr += l.color[1] * k; b += l.color[2] * k;
+            if (k > best) { best = k; x = l.x; y = l.y; }
         }
+        const ease = 1 - Math.exp(-dt * 10);
+        light.r += (r - light.r) * ease; light.g += (gr - light.g) * ease; light.b += (b - light.b) * ease;
+        light.x += (x - light.x) * ease; light.y += (y - light.y) * ease;
         if (end && !events.length && !parts.length && time > end.at) { const fn = end.fn; end = null; fn(); }
     };
 
@@ -345,23 +366,40 @@ export function createSky(THREE, scene, { motion = true } = {}) {
             material.uniforms.ratio.value = ratio;
         },
         busy: () => parts.length > 0 || events.length > 0 || flashes.some(f => f.mesh.visible) || lights.length > 0,
+        // the flashes' shader made ahead (they're hidden until the first burst, which would stall on it)
+        warm(renderer, camera) {
+            for (const f of flashes) f.mesh.visible = true;
+            renderer.compileAsync(scene, camera).catch(() => {});
+            for (const f of flashes) f.mesh.visible = false;
+        },
         // one burst right there (a tap during the show)
         burstAt: (x, y, dna, scale = 0.7) => burst(x, y, dna, scale),
-        // the show: each pack's salvo (onSalvo(k) as its first shell goes up), the finale, the composition; onEnd once it's all out
+        // the show (onSalvo(k) as pack k's shells go up); onEnd once it's all out
         play(dnas, { onSalvo, onEnd }) {
-            const xs = [-0.28, 0.04, 0.3, -0.12, 0.2, -0.32, 0.12, -0.04, 0.26];
-            let t = 0.6;
-            dnas.forEach((dna, k) => {
-                later(t, () => onSalvo?.(k));
-                [0, 0.8, 1.45].forEach((d, j) => later(t + d, () => launch(W * (xs[k * 3 + j] + rand(-0.03, 0.03)), H * rand(0.08, 0.3), dna, j === 2 ? 1 : 0.8)));
-                t += 2.8;
+            const fire = (at, k, x, y, scale, x0) => later(at, () => { onSalvo?.(k); launch(x, y, dnas[k], scale, x0); });
+            // the three at once, fanning out from the middle
+            dnas.forEach((dna, k) => fire(0.3, k, W * (k - 1) * 0.3, H * (k === 1 ? 0.26 : 0.16), 0.95, 0));
+            // a stream of the three over each other, never the same one twice in a row
+            for (let t = 1.4, i = 0; t < 9; t += rand(0.16, 0.36), i++) fire(t, i % 3, W * rand(-0.42, 0.42), H * rand(0.02, 0.34), rand(0.5, 1.05));
+            // fans of five, each from one point on the ground (splayed: crooked arcs, all from below), and mines
+            [2.6, 4.6, 6.6].forEach((at, j) => {
+                const x0 = W * (j === 1 ? 0.2 : -0.2) + W * rand(-0.05, 0.05);
+                for (let i = 0; i < 5; i++) fire(at + i * 0.09, j, x0 + W * (i - 2) * 0.1, H * (0.12 + 0.06 * (2 - Math.abs(i - 2))), 0.55, x0);
             });
-            for (let j = 0; j < 6; j++) later(t + j * 0.42, () => {
-                if (j < 3) onSalvo?.(j);
-                launch(W * (-0.36 + j * 0.144 + rand(-0.03, 0.03)), H * rand(0.06, 0.32), dnas[j % 3], 0.75);
+            [3.6, 5.6, 7.8].forEach((at, j) => later(at, () => mine(W * rand(-0.3, 0.3), dnas[(j + 1) % 3])));
+            // the finale: thicker and thicker, mines under it
+            for (let t = 9.2, gap = 0.2, i = 0; t < 12.4; t += gap, gap = Math.max(0.07, gap * 0.94), i++)
+                fire(t, i % 3, W * rand(-0.44, 0.44), H * rand(0.04, 0.36), rand(0.45, 0.85));
+            [9.6, 10.4, 11.2, 11.8].forEach((at, j) => later(at, () => mine(W * (j % 2 ? 0.25 : -0.25) + W * rand(-0.08, 0.08), dnas[j % 3], 28)));
+            // the composition, three times, and the gold over it all
+            later(12.7, () => {
+                dnas.forEach((_, k) => onSalvo?.(k));
+                launch(-W * 0.28, H * 0.12, { composite: dnas }, 0.9);
+                launch(W * 0.28, H * 0.12, { composite: dnas }, 0.9);
             });
-            later(t + 6 * 0.42 + 0.9, () => launch(0, H * 0.14, { composite: dnas }, 1.1));
-            end = { at: time + t + 4, fn: onEnd };
+            later(13.1, () => launch(0, H * 0.22, { composite: dnas }, 1.25));
+            for (let i = 0; i < 6; i++) later(13.9 + i * 0.08, () => launch(W * (-0.4 + i * 0.16), H * rand(0.26, 0.34), GOLD, 0.7));
+            end = { at: time + 15, fn: onEnd };
         },
         // stop: what's in the sky burns out quickly, nothing more goes up
         stop() {

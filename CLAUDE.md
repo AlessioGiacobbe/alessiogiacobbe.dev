@@ -132,18 +132,22 @@ Leave the model's own markings (labels, lid emblem) as they are.
 ### /fireworks
 
 An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvases) over the console, on a cream
-table (`.fireworks` in globals.css). Opened by ten taps on the head (some taps get a line in the dialogue box: `taps.<n>` in the
+table (`.fireworks` in globals.css). Opened by ten taps on the head or its dialogue box (some taps get a line in the dialogue box: `taps.<n>` in the
 locales), or the cheat code ↑↑↓↓←→←→ B A on the keyboard or the model's buttons (a "fireworks" button in `yarn dev`); `/fireworks` and
 `/it/fireworks` are prerendered with the table already covering the page, and the worker sends Italian browsers to the second.
 Packs are full size in the window's middle, squeezed smaller towards its edges and faded out there (`CORE`, `SOFT`, `FAR`), so
 cells come and go seamlessly; only cells that can show exist (a pool). The table opens as a clip-path circle from the tap and the
 packs land from there; `onShown` pauses Handheld's tick while it covers the window. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
-A tap on a pack picks it up (a second canvas in front; the table's canvas gets a CSS blur): its name, its DNA and a button to
-put it in the selection (three places bottom right, DOM buttons the 3D packs are drawn behind). With three, "Light them": a
-`multiply` div between the canvases is the night, its colour the light the bursts throw (`sky.light`). `components/pyro.js`
-has each pack's DNA (pattern, colours measured from its label, trail, ending; names in `fireworks_styles`) and the sky: additive
-points with trails, a show of three salvos, a finale and one shell with all three (the composition).
+A tap on a pack picks it up (a second canvas in front; the table's canvas gets a blur, eased in the tick) with a button to add it
+to the row bottom right: three packs fanned like a hand of cards (the same one more than once too; a fourth pushes the first out;
+a tap on the row takes the last off). No names on screen. With three, a fuse (SVG, no text) comes out of the row: a tap lights it,
+the spark runs down it (`offset-path`, `BURN`) and the show starts. A `multiply` div between the canvases is the night, its colour
+the light the bursts throw (`sky.light`). `components/pyro.js` has each pack's DNA (pattern, colours measured from its label,
+trail, ending) and the sky: additive points with trails, one dense show of the three together (all from the ground: shells,
+fans, mines; a finale, three shells carrying all three, a gold curtain), its star counts scaled down when frames run slow (`q`).
+Performance: each canvas is capped at `PIXELS`; only one canvas draws at a time when it can (the row lies on the table's canvas
+until it's blurred or night; the table stops drawing once fully blurred); the sky draws nothing (draw range 0) when empty.
 
 ### The 3D head
 

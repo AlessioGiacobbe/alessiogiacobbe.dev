@@ -119,7 +119,7 @@ export default function Home({ path }) {
     const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
     const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
     const names = useRef(null);                        // chat/src/protocol.js, loaded after the page
-    // /fireworks: over the console, at its own address. Opened by ten taps on the head; `fwOrigin` is where (none: the
+    // /fireworks: over the console, at its own address. Opened by ten taps on the head (or its dialogue box); `fwOrigin` is where (none: the
     // page was loaded there). Mounted (in the browser only) from the first time it opens; `fwShown` once it covers the window
     const [fw, setFw] = useState(() => FIREWORKS.test(path ?? ''));
     const [fwUsed, setFwUsed] = useState(false);
@@ -189,15 +189,19 @@ export default function Home({ path }) {
         addEventListener('popstate', onPop);
         return () => removeEventListener('popstate', onPop);
     }, []);
-    // ten taps on the head, each soon after the last (from the fifth the labels start downloading). Some taps get an answer
-    // in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. After the tenth: its own, or the view's
+    // ten taps on the head or its dialogue box, each soon after the last (from the fifth the labels start downloading). Some
+    // taps get an answer in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. After the tenth:
+    // its own, or the view's. From the keyboard (Enter on the box) the fireworks open from the box's middle
     const tapHead = e => {
         const tap = taps.current, now = performance.now();
         tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
         tap.at = now;
         if (teases[tap.n] || tap.n === 10) setTease(tap.n);
         if (tap.n === 5) import('../components/Fireworks').then(m => m.preload(), () => {});
-        if (tap.n === 10) { tap.n = 0; openFireworks({ x: e.clientX, y: e.clientY }); }
+        if (tap.n !== 10) return;
+        tap.n = 0;
+        const box = e.currentTarget.getBoundingClientRect();
+        openFireworks(e.detail ? { x: e.clientX, y: e.clientY } : { x: box.left + box.width / 2, y: box.top + box.height / 2 });
     };
 
     // the favourite colour and the console's colour are remembered on this device
@@ -327,7 +331,7 @@ export default function Home({ path }) {
                                 <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
                             )}
                         </div>
-                        <div className="px-2 pb-2">
+                        <div className="px-2 pb-2" onClick={tapHead}>
                             <SpeechBubble key={`${lang}:${teased ? `tap${tease}` : topic === 'card' ? `card${card}` : topic}`} lines={teased ? [teased] : t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
                         </div>
                     </>}
