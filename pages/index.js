@@ -368,7 +368,7 @@ export default function Home({ path }) {
             {fw && !fwOrigin && !fwShown && <div className="fireworks scene fixed inset-0 z-30" />}
             {fwUsed && (
                 <Suspense fallback={null}>
-                    <Fireworks open={fw} origin={fwOrigin} back={t('fireworks_back')} onShown={setFwShown} onClose={closeFireworks} onFail={closeFireworks} />
+                    <Fireworks open={fw} origin={fwOrigin} label={t('fireworks')} back={t('fireworks_back')} onShown={setFwShown} onClose={closeFireworks} onFail={closeFireworks} />
                 </Suspense>
             )}
             {import.meta.env.DEV && !fw && (

@@ -1470,7 +1470,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
     // shut, the whole scene is the button that opens it. Over it, the consoles' names (placed by the tick, browsing only)
     return (
         <>
-            <div ref={mount} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
+            <div ref={mount} inert={paused} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
             <div ref={labels} aria-hidden="true" className="scene pointer-events-none fixed inset-0 z-10 overflow-hidden">
                 {shellNames?.map((name, i) => (
                     <span key={i} style={{ opacity: 0 }} className="pixel absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-[13px] text-[#3a4048] shadow-md transition-colors duration-200 [&.is-centred]:border-transparent [&.is-centred]:bg-[var(--ds-ink)] [&.is-centred]:text-white">
