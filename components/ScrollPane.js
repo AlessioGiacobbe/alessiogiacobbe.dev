@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FiChevronUp, FiChevronDown } from 'react-icons/fi';
 
 // a screen's scrolling area with a handheld-style scroll bar on the right: arrows, and a thumb to drag.
-// While there's more below, the down arrow bounces a few times. Wheel, touch and keyboard scroll the pane as usual.
+// While there's more below, the down arrow bounces a few times. Wheel and keyboard scroll the pane as usual, a finger by swipe().
 export default function ScrollPane({ children }) {
     const pane = useRef(null);
     const [bar, setBar] = useState(null);
@@ -10,7 +10,7 @@ export default function ScrollPane({ children }) {
     const measure = useCallback(() => {
         const { scrollTop, scrollHeight, clientHeight } = pane.current;
         const room = scrollHeight - clientHeight;
-        setBar(room > 1 ? { size: clientHeight / scrollHeight, at: scrollTop / room, more: scrollTop < room - 2 } : null);
+        setBar(room > 1 ? { size: clientHeight / scrollHeight, at: Math.min(1, Math.max(0, scrollTop / room)), more: scrollTop < room - 2 } : null);
     }, []);
 
     useEffect(() => {
@@ -37,6 +37,41 @@ export default function ScrollPane({ children }) {
         thumb.addEventListener('pointerup', stop);
         thumb.addEventListener('pointercancel', stop);
     };
+    // a finger scrolls the pane here, not natively (touch-action: none): on iOS a native scroller in the 3D-turned, zoomed
+    // screen bounced past its ends (the thumb ran off the track) and left parts of the list blank while it flung. The
+    // finger's travel on screen maps to the pane's own pixels; let go, it coasts and slows
+    const coast = useRef(0);
+    useEffect(() => () => cancelAnimationFrame(coast.current), []);
+    const swipe = e => {
+        if (e.pointerType !== 'touch') return;
+        cancelAnimationFrame(coast.current);
+        const el = e.currentTarget, k = el.clientHeight / Math.max(1, el.getBoundingClientRect().height);
+        let y = e.clientY, t = e.timeStamp, v = 0;
+        const move = ev => {
+            const dy = (ev.clientY - y) * k;
+            el.scrollTop -= dy;
+            v = 0.8 * (-dy / Math.max(1, ev.timeStamp - t)) + 0.2 * v;     // px per ms, smoothed
+            y = ev.clientY;
+            t = ev.timeStamp;
+        };
+        const stop = ev => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', stop);
+            el.removeEventListener('pointercancel', stop);
+            if (ev.type === 'pointercancel' || ev.timeStamp - t > 80) return;     // held still before letting go
+            let last = performance.now();
+            const step = now => {
+                v *= 0.95 ** ((now - last) / 16);
+                el.scrollTop += v * (now - last);
+                last = now;
+                if (Math.abs(v) > 0.02) coast.current = requestAnimationFrame(step);
+            };
+            coast.current = requestAnimationFrame(step);
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', stop);
+        el.addEventListener('pointercancel', stop);
+    };
     // a tap on the track pages towards it
     const page = e => {
         const thumb = e.currentTarget.firstElementChild.getBoundingClientRect();
@@ -45,7 +80,7 @@ export default function ScrollPane({ children }) {
 
     return (
         <div className="flex min-h-0 flex-1">
-            <div ref={pane} onScroll={measure} className="screen-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+            <div ref={pane} onScroll={measure} onPointerDown={swipe} className="screen-scroll min-h-0 flex-1 overflow-y-auto overscroll-none">{children}</div>
             {bar && (
                 <div aria-hidden="true" className="ds-scroll">
                     <button type="button" tabIndex={-1} onClick={() => by(-60)} className="ds-scroll-btn"><FiChevronUp size={11} strokeWidth={3.5} /></button>
