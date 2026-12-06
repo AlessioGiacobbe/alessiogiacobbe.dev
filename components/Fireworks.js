@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiChevronLeft } from 'react-icons/fi';
 import useTranslation from '../i18n';
+import * as glide from './glide';
 import { canvasTexture, studio } from './Handheld';
 import { DNA, createSky } from './pyro';
 
@@ -15,9 +16,9 @@ import { DNA, createSky } from './pyro';
 // tap on the row takes the last one off). With three there, they can be lit (the button over the row's foot): night falls
 // and their fireworks (their DNA: pyro.js) go up together, over each other; the bursts light the table and the packs. A
 // tap in the sky meanwhile bursts one more there. Its own type: Nunito at its heaviest, not the console's pixels.
-// `open` brings it in: the table opens as a circle from `origin` (where the head was tapped; without, it's just there)
-// and the packs land from there outwards; closing plays it backwards, into the same point. onShown(true) once it covers
-// the window (the console can rest), onShown(false) as it starts to go.
+// `open` brings it in (glide.js): the console goes up out of the window and the packs come up from below as the cream
+// fades in, and back. Without an `origin` the first time (loaded at /fireworks) it's just there. onShown(true) once it's
+// all here (the console can rest), onShown(false) as it starts to go.
 export const COVERS = ['air-travel', 'atomic', 'beast-crackers', 'big-apple-bomb', 'black-bat', 'cherry', 'double-voice', 'eagle-rocket', 'hot-giraffe',
     'kwong-man-loong', 'mad-dog', 'magical-shots', 'phoenix-rocket', 'poha', 'super-charged', 'super-flash', 'thunder-bomb', 'wong-kwong-hing'];
 const url = name => `/covers/${name}.webp`;   // made by scripts/covers.mjs
@@ -34,15 +35,14 @@ const FAR = 1.9;                    // where (before the squeeze) a pack has fad
 const FOV = 22;
 const TRAIL = 0.035;                // moving, a pack trails behind by its speed times this (seconds) for every 1000 px from where it's held
 const LAG = 0.25;                   // and at most this far (in packs)
-const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';      // globals.css --ease-in-out: the table opening
-const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';    // globals.css --ease: the table closing, and the reduced-motion fade
+const RISE = 1.3;                    // how far below its place a pack is before it comes in: the window's height times this
+const STAGGER = 0.12;               // (the bottom rows a little behind the top ones; Handheld's camera goes as far)
 const BLUR = 5;                     // the table's blur (px), while a pack is picked up or the sky is lit
 const NIGHT = [0.06, 0.07, 0.14];   // the light left on the table at night (it multiplies the scene)
 const PIXELS = 5e6;                 // device pixels per canvas at most (a big window at 2x would be 12 million, twice over)
 
 const clamp = x => Math.max(0, Math.min(1, x));
 const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
-const easeBack = x => { const u = clamp(x) - 1; return 1 + 2.5 * u * u * u + 1.5 * u * u; };
 // which label a cell gets: the same one again is at least four packs away, never next to itself
 const coverOf = (a, b) => (((3 * a + 4 * b) % COVERS.length) + COVERS.length) % COVERS.length;
 const hash = (a, b) => {
@@ -70,44 +70,25 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     const heap = useRef(null);        // where the pile is
     const api = useRef(null);         // what the buttons ask the scene to do
     const wake = useRef(null);
-    const clip = useRef(null);
+    const cream = useRef(null);       // the table's cream, under the packs: it fades in and out with the move
+    const ready = useRef(false);      // the scene can draw (the move waits for it)
     const first = useRef(true);
     const live = useRef({});
     live.current = { open, origin, onShown, onClose };
     const [focus, setFocus] = useState(-1);       // the pack (its cover) picked up
     const [picked, setPicked] = useState([]);     // the pile's covers, bottom up, at most three
     const [showing, setShowing] = useState(false);
+    const [settled, setSettled] = useState(false);   // it's all here: its buttons show
 
-    // the table opens as a circle from the origin, slowly (the packs land from there); it closes into it, quickly from the
-    // first frame. A change of mind halfway goes on from where the circle is. Reduced motion: a short fade instead
+    // the move starts once the scene can draw (or from there, once it can); going, the console draws again at once
     useLayoutEffect(() => {
-        const el = layer.current, motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const instant = first.current && !origin;
         first.current = false;
+        layer.current.style.visibility = 'visible';
+        if (instant || ready.current) glide.go(open, { motion, instant });
+        if (!open) { onShown?.(false); setSettled(false); }
         wake.current?.();
-        el.style.visibility = 'visible';
-        if (!open) onShown?.(false);
-        if (instant) return void onShown?.(true);
-        const { width: w, height: h, top } = el.getBoundingClientRect();
-        const x = origin?.x ?? w / 2, y = (origin?.y ?? innerHeight / 2) - top, r = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
-        // how open it is now, 0 to 1 (read before the running animation is cancelled)
-        const prev = clip.current, style = getComputedStyle(el);
-        const now = prev?.playState === 'running'
-            ? motion ? parseFloat(style.clipPath.match(/circle\(([\d.]+)px/)?.[1]) / r : parseFloat(style.opacity)
-            : NaN;
-        const from = Number.isFinite(now) ? Math.min(1, now) : open ? 0 : 1, to = open ? 1 : 0;
-        prev?.cancel();
-        const frames = motion
-            ? { clipPath: [`circle(${from * r}px at ${x}px ${y}px)`, `circle(${to * r}px at ${x}px ${y}px)`] }
-            : { opacity: [from, to] };
-        const duration = Math.max(120, (motion ? (open ? 760 : 420) : 200) * Math.abs(to - from));
-        const anim = (clip.current = el.animate(frames, { duration, easing: motion && open ? EASE : EASE_OUT, fill: 'both' }));
-        anim.onfinish = () => {
-            // open, it lets go of the circle (a bigger window later isn't cut off); shut, it hides first
-            if (open) onShown?.(true);
-            else el.style.visibility = 'hidden';
-            anim.cancel();
-        };
     }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
@@ -393,19 +374,17 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
             el.addEventListener('wheel', onWheel, { passive: false });
             window.addEventListener('keydown', onKey);
 
-            // coming in, the packs land from the origin outwards; going, they leave from the outside in
-            let raf = 0, running = false, last = 0, shown = null, show = null;
+            let raf = 0, running = false, last = 0, shown = null, arrived = false, creamAt = -1;
             const spring = (x, v, goal, k, c, dt) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
             const tick = now => {
                 raf = requestAnimationFrame(tick);
                 const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), time = (clock = now / 1000);
                 last = now;
-                const { open, origin } = live.current;
+                const { open } = live.current;
                 if (open !== shown) {
                     shown = open;
-                    const [x, y] = origin ? world(origin.x, origin.y) : [0, 0];
-                    show = { open, start: time, x, y };
-                    // going: the sky goes out and the pack picked up is back on the table (the selection stays)
+                    arrived = false;
+                    // going: the sky goes out and the pack picked up is back on the table (the row stays)
                     if (!open) {
                         stop();
                         if (held) { held.item.lifted = false; drop(held.mesh); held = null; setFocus(-1); }
@@ -414,6 +393,11 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 // where the pack picked up and the pile go (read before anything is written to the page)
                 const room = held && !held.back ? stage.current.getBoundingClientRect() : null;
                 const spot = pile.length ? heap.current.getBoundingClientRect() : null;
+                // the move: the packs come up (or go down). The console's backdrop turns cream meanwhile, under the console going
+                // up; this cream takes over once it's all here (and covers the console when it's resized, resting). With reduced
+                // motion nothing moves: this cream fades over the console
+                const move = glide.at(now), over = motion ? +(move === 1) : move;
+                if (over !== creamAt) cream.current.style.opacity = creamAt = over;
                 const blur = held && !held.back || showing ? 1 : 0;
                 if (blurred !== blur) {
                     blurred += (blur - blurred) * (1 - Math.exp(-dt * (motion ? 9 : 30)));
@@ -429,11 +413,11 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     vel.x *= f;
                     vel.y *= f;
                 } else if (now - drag.t > 50) vel.x = vel.y = 0;
-                const glide = 1 - Math.exp(-dt * 20);
-                pan.x += pend.x * glide;
-                pan.y += pend.y * glide;
-                pend.x -= pend.x * glide;
-                pend.y -= pend.y * glide;
+                const coast = 1 - Math.exp(-dt * 20);
+                pan.x += pend.x * coast;
+                pan.y += pend.y * coast;
+                pend.x -= pend.x * coast;
+                pend.y -= pend.y * coast;
                 const k = Math.min(1, dt * 14), step = Math.max(dt, 0.001);
                 flow.x += ((pan.x - was.x) / step - flow.x) * k;
                 flow.y += ((pan.y - was.y) / step - flow.y) * k;
@@ -448,8 +432,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     const dx = cx - pan.x, dy = cy - pan.y, gx = dx * cos + dy * sin, gy = dy * cos - dx * sin;
                     gx0 = Math.min(gx0, gx); gx1 = Math.max(gx1, gx); gy0 = Math.min(gy0, gy); gy1 = Math.max(gy1, gy);
                 }
-                const seen = new Set(), span = Math.hypot(W, H) / 2;
-                let landing = false;
+                const seen = new Set();
                 for (let b = Math.floor(gy0 / sy); b <= Math.ceil(gy1 / sy); b++) {
                     for (let a = Math.floor(gx0 / sx - b / 2); a <= Math.ceil(gx1 / sx - b / 2); a++) {
                         const gx = (a + b / 2) * sx, gy = b * sy;
@@ -482,15 +465,10 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                         const px = x * pull, py = y * pull, ph = item.phase;
                         let alpha = 1 - clamp((r - 1.15) / (FAR - 1.15));
 
-                        // landing (or leaving): from the origin outwards, or from the edges in
-                        let land = 1;
-                        if (show) {
-                            const d = Math.min(1.2, Math.hypot(px - show.x, py - show.y) / span), t = time - show.start;
-                            land = !motion ? 1 : show.open ? clamp((t - 0.15 - d * 0.5) / 0.6) : 1 - clamp((t - (1.2 - d) * 0.1) / 0.25);
-                            if (show.open ? land < 1 : land > 0) landing = true;
-                        }
-                        alpha *= clamp(land * 3);
-                        const fall = 1 - easeOut(land);
+                        // the move: below its place by the window's height and more (the lower, the later it starts), or
+                        // with reduced motion just fading
+                        const rise = motion ? (1 - clamp((move - STAGGER * clamp(0.5 - py / H)) / (1 - STAGGER))) * RISE * H : 0;
+                        if (!motion) alpha *= move;
                         // one like it just went on the pile: it comes back to its place, softly
                         let back = 1;
                         if (item.back) {
@@ -505,28 +483,27 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                         const tipX = h ? -(h.ly / (item.pack.h * item.px || 1)) : 0, tipY = h ? h.lx / (item.pack.w * item.px || 1) : 0;
                         const float = motion ? Math.sin(time * 0.9 + ph) : 0;
 
-                        const s = size * (0.55 + 0.45 * easeBack(land)) * (0.9 + 0.1 * easeOut(back)) * (1 + 0.05 * item.lift);
+                        const s = size * (0.9 + 0.1 * easeOut(back)) * (1 + 0.05 * item.lift);
                         item.x = px;
                         item.y = py;
                         item.px = unit * s;
                         item.alpha = alpha;
-                        const spin = fall * (ph > Math.PI ? 0.5 : -0.5);
                         const m = item.mesh;
-                        m.position.set(px, py, unit * (0.025 * float + 0.1 * item.lift + 0.9 * fall - 0.5 * (1 - size)));
+                        m.position.set(px, py - rise, unit * (0.025 * float + 0.1 * item.lift - 0.5 * (1 - size)));
                         m.rotation.set(
                             -0.3 * qy * pull - (0.6 * item.oy) / unit + (motion ? 0.035 * Math.sin(time * 0.7 + ph * 1.3) : 0) + 0.2 * item.lift * tipX,
                             0.3 * qx * pull + (0.6 * item.ox) / unit + (motion ? 0.035 * Math.sin(time * 0.6 + ph * 0.7) : 0) + 0.2 * item.lift * tipY,
-                            TILT + spin + (item.pack.turned ? Math.PI / 2 : 0),
+                            TILT + (item.pack.turned ? Math.PI / 2 : 0),
                         );
                         m.scale.setScalar(unit * s);
                         m.material.opacity = alpha;
                         m.visible = alpha > 0.005 && !item.lifted;
 
                         // its shadow, further off and fainter the higher it is
-                        const up = clamp(0.25 * float + item.lift + fall);
+                        const up = clamp(0.25 * float + item.lift);
                         const sh = item.shadow;
-                        sh.position.set(px + unit * s * (0.04 + 0.06 * up), py - unit * s * (0.06 + 0.08 * up), -unit * 0.35);
-                        sh.rotation.z = TILT + spin;
+                        sh.position.set(px + unit * s * (0.04 + 0.06 * up), py - rise - unit * s * (0.06 + 0.08 * up), -unit * 0.35);
+                        sh.rotation.z = TILT;
                         sh.scale.set((item.pack.w / 0.6) * unit * s * (1 + 0.15 * up), (item.pack.h / 0.6) * unit * s * (1 + 0.15 * up), 1);
                         // (back from being picked up, its shadow comes back softly)
                         let shade = 1;
@@ -580,13 +557,16 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     sh.scale.set((w / 0.6) * p.s, (h / 0.6) * p.s, 1);
                     sh.material.opacity = 0.35 * k * (1 - dark);
                 };
+                const sunk = motion ? (1 - clamp((move - STAGGER) / (1 - STAGGER))) * RISE * H : 0;
                 pile.forEach((entry, i) => {
                     const r = spot, [cx, cy] = middle(r), d = i - (pile.length - 1) / 2, s = fit(entry.cover, r.width * 0.4, r.height * 0.78);
                     const z = i * 0.2 * s, near = 1 - z / camera.position.z;
                     const x = cx + d * r.width * 0.27, y = cy - d * d * r.height * 0.05 + (motion ? 1.5 * Math.sin(time * 1.1 + i * 2) : 0);
                     toward(entry.pose, { x: x * near, y: camera.position.y + (y - camera.position.y) * near, z, rx: 0.1, ry: -0.12, rz: -0.2 * d, s, spin: 0 }, ease);
-                    place(entry.mesh, entry.pose);
-                    shade(entry.shadow, entry.pose, entry.cover, 1);
+                    const p = sunk ? { ...entry.pose, y: entry.pose.y - sunk } : entry.pose;
+                    place(entry.mesh, p);
+                    shade(entry.shadow, p, entry.cover, motion ? 1 : move);
+                    entry.mesh.material.opacity = motion ? 1 : move;
                 });
                 for (let i = gone.length - 1; i >= 0; i--) {
                     // taken off: it rises a little as it fades; lit: it takes off, faster and faster, up out of sight
@@ -618,10 +598,16 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     topLights.room.color.setRGB(...rgb.map(v => 1 - dark + dark * Math.min(1, 0.3 + v)));
                 }
 
-                if (show && !landing) {
-                    // gone: rest until it's opened again
-                    if (!show.open) { running = false; cancelAnimationFrame(raf); }
-                    show = null;
+                // all here: the console can rest and the buttons show; all gone: this rests until it's opened again
+                if (open && move === 1 && !arrived) {
+                    arrived = true;
+                    live.current.onShown?.(true);
+                    setSettled(true);
+                }
+                if (!open && move === 0) {
+                    running = false;
+                    cancelAnimationFrame(raf);
+                    root.style.visibility = 'hidden';
                 }
                 // the row lies on the table (one canvas to draw, not two) but while the table is blurred or it's night, when it's
                 // in front. The table isn't drawn once it's all blurred or under the night: it's still, and unseen, there
@@ -639,6 +625,9 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 last = performance.now();
                 raf = requestAnimationFrame(tick);
             };
+            // it can draw: the move starts (if it isn't there already)
+            ready.current = true;
+            if (glide.at() !== +live.current.open) glide.go(live.current.open, { motion });
             wake.current();
 
             cleanup = () => {
@@ -667,7 +656,8 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
-        <div ref={layer} role="region" aria-label={t('fireworks')} className="fireworks scene fixed inset-0 z-30">
+        <div ref={layer} role="region" aria-label={t('fireworks')} className="scene fixed inset-0 z-30">
+            <div ref={cream} className="fireworks absolute inset-0 opacity-0" />
             <div ref={mount} className={`absolute inset-0 touch-none ${focus < 0 && !showing ? 'cursor-grab' : ''}`} />
             {/* (fixed: on iOS the layer runs above the window, under Safari's bar) a pack picked up sits here */}
             <div ref={stage} className="pointer-events-none fixed inset-x-6 bottom-64 top-16" />
@@ -686,7 +676,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                     aria-label={picked.length ? t('fireworks_remove_named', { name: nameOf(picked[picked.length - 1]) }) : undefined}
                     className="pointer-events-auto absolute inset-0 disabled:pointer-events-none" />
                 <div className="absolute inset-x-0 bottom-3 flex justify-center">
-                    {picked.length === 3 && !showing && focus < 0 ? (
+                    {!settled ? null : picked.length === 3 && !showing && focus < 0 ? (
                         <button key="go" type="button" onClick={() => api.current?.launch()}
                             className="settle pointer-events-auto rounded-full bg-[#ea580c] px-6 py-2.5 text-lg font-black leading-none tracking-tight text-white shadow-[0_4px_0_#9a3412,0_10px_24px_rgb(154_52_18/0.35)] transition-[transform,box-shadow] duration-100 active:translate-y-[3px] active:shadow-[0_1px_0_#9a3412,0_4px_12px_rgb(154_52_18/0.3)]">
                             {t('fireworks_launch')}
@@ -699,7 +689,7 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 </div>
             </div>
             <button type="button" onClick={onClose}
-                className="fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm font-black text-[#4a3f30] shadow-lg active:translate-y-px">
+                className={`${settled ? 'settle' : 'leave'} fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm font-black text-[#4a3f30] shadow-lg active:translate-y-px`}>
                 <FiChevronLeft size={14} strokeWidth={3} />{t('fireworks_back')}
             </button>
         </div>

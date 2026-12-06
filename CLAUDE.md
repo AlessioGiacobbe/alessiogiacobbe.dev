@@ -136,8 +136,11 @@ table (`.fireworks` in globals.css). Opened by ten taps on the head or its dialo
 locales), or the cheat code ↑↑↓↓←→←→ B A on the keyboard or the model's buttons (a "fireworks" button in `yarn dev`); `/fireworks` and
 `/it/fireworks` are prerendered with the table already covering the page, and the worker sends Italian browsers to the second.
 Packs are full size in the window's middle, squeezed smaller towards its edges and faded out there (`CORE`, `SOFT`, `FAR`), so
-cells come and go seamlessly; only cells that can show exist (a pool). The table opens as a clip-path circle from the tap and the
-packs land from there; `onShown` pauses Handheld's tick while it covers the window. Labels: `covers/*.png` (cut out of photos)
+cells come and go seamlessly; only cells that can show exist (a pool). Getting there is one move for both scenes (`glide.js`, a
+shared progress read every frame): Handheld's camera goes down (`strip`: the consoles, screens and tags go up out of the window)
+and its backdrop turns into the table's cream (the blit's `cream`), while the packs come up from below as far (`RISE`, the
+bottom rows a little later); then the layer's own cream takes over, unseen. Back, the other way, quicker. Reduced motion: a
+fade. `onShown` pauses Handheld's tick while it's all there. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
 A tap on a pack picks it up (a second canvas in front; the table's canvas gets a blur, eased in the tick) with a button to add it
 to the row bottom right: three packs fanned like a hand of cards (the same one more than once too; a fourth pushes the first out;
