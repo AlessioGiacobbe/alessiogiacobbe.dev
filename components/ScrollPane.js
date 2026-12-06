@@ -10,7 +10,8 @@ export default function ScrollPane({ children }) {
     const measure = useCallback(() => {
         const { scrollTop, scrollHeight, clientHeight } = pane.current;
         const room = scrollHeight - clientHeight;
-        setBar(room > 1 ? { size: clientHeight / scrollHeight, at: Math.min(1, Math.max(0, scrollTop / room)), more: scrollTop < room - 2 } : null);
+        // the thumb at least an eighth of the track, so it stays big enough to drag
+        setBar(room > 1 ? { size: Math.max(0.125, clientHeight / scrollHeight), at: Math.min(1, Math.max(0, scrollTop / room)), more: scrollTop < room - 2 } : null);
     }, []);
 
     useEffect(() => {
@@ -85,8 +86,10 @@ export default function ScrollPane({ children }) {
                 <div aria-hidden="true" className="ds-scroll">
                     <button type="button" tabIndex={-1} onClick={() => by(-60)} className="ds-scroll-btn"><FiChevronUp size={11} strokeWidth={3.5} /></button>
                     <div className="ds-track" onPointerDown={page}>
+                        {/* plain percentages: iOS Safari got a calc() of % and px wrong in the zoomed screen (the thumb
+                            stopped short of the end) */}
                         <span className="ds-thumb" onPointerDown={drag}
-                            style={{ height: `max(18px, ${bar.size * 100}%)`, top: `calc((100% - max(18px, ${bar.size * 100}%)) * ${bar.at})` }} />
+                            style={{ height: `${bar.size * 100}%`, top: `${(1 - bar.size) * bar.at * 100}%` }} />
                     </div>
                     <button type="button" tabIndex={-1} onClick={() => by(60)} className={`ds-scroll-btn ${bar.more ? 'nudge' : ''}`}><FiChevronDown size={11} strokeWidth={3.5} /></button>
                 </div>
