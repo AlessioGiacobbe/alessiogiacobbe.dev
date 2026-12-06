@@ -129,6 +129,16 @@ rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|star
 Materials are rebuilt in Handheld.js by their Blender names (`Material`, `back`, `button`, `button_text`, `screen`, `lights`).
 Leave the model's own markings (labels, lid emblem) as they are.
 
+### /fireworks
+
+An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvas) over the console, on a cream
+table (`.fireworks` in globals.css). Opened by ten taps on the head (a "fireworks" button in `yarn dev`); `/fireworks` and
+`/it/fireworks` are prerendered with the table already covering the page, and the worker sends Italian browsers to the second.
+Packs are full size in the window's middle, squeezed smaller towards its edges and faded out there (`CORE`, `SOFT`, `FAR`), so
+cells come and go seamlessly; only cells that can show exist (a pool). The table opens as a clip-path circle from the tap and the
+packs land from there; `onShown` pauses Handheld's tick while it covers the window. Labels: `covers/*.png` (cut out of photos)
+→ `public/covers/*.webp` by `node scripts/covers.mjs`.
+
 ### The 3D head
 
 `public/head.json` + `public/head.png` are generated from `public/avatar.jpg` by `scripts/make_head.py`

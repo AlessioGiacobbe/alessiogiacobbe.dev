@@ -10,7 +10,8 @@ export default defineConfig({
     // in dev the chat's Worker runs on its own (cd chat && npm run dev)
     server: { proxy: { '/api/chat': { target: 'ws://localhost:8788', ws: true } } },
     plugins: [preact({
-        // react and react-dom resolve to preact/compat; the page is prerendered per locale into dist/index.html and dist/it/index.html
-        prerender: { enabled: true, renderTarget: '#app', additionalPrerenderRoutes: ['/it'], previewMiddlewareEnabled: true },
+        // react and react-dom resolve to preact/compat; the page is prerendered per locale into dist/index.html and dist/it/index.html,
+        // and again with the fireworks open (dist/fireworks/, dist/it/fireworks/)
+        prerender: { enabled: true, renderTarget: '#app', additionalPrerenderRoutes: ['/it', '/fireworks', '/it/fireworks'], previewMiddlewareEnabled: true },
     })],
 });

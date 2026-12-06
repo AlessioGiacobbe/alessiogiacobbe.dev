@@ -48,7 +48,7 @@ const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
 const easeBack = x => { const u = clamp(x) - 1; return 1 + 2.5 * u * u * u + 1.5 * u * u; };
 const within = (x, max) => Math.max(-max, Math.min(max, x));
 
-function canvasTexture(THREE, w, h, draw) {
+export function canvasTexture(THREE, w, h, draw) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     draw(c.getContext('2d'), w, h);
@@ -59,7 +59,7 @@ function canvasTexture(THREE, w, h, draw) {
 
 // a soft studio, only seen in reflections: a panorama of gradients and glows (no edges anywhere, so the coat never
 // shows a hard line), bright above, a soft horizon, light from the floor. Equirect: u 0.5 is +x, 0.75 is +z (towards you)
-function studio(THREE) {
+export function studio(THREE) {
     const texture = canvasTexture(THREE, 512, 256, (g, w, h) => {
         const sky = g.createLinearGradient(0, 0, 0, h);
         sky.addColorStop(0, '#ffffff');
@@ -310,12 +310,12 @@ function buildHead(THREE, data, texture) {
     return { head: new THREE.Group().add(front, back), setJaw };
 }
 
-export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop, chatting,
+export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop, chatting, paused,
     onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onReady, onFail }) {
     const mount = useRef(null);
     const labels = useRef(null);
     const live = useRef({});
-    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert };
+    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, paused, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert };
 
     useEffect(() => {
         const el = mount.current, topEl = top.current, bottomEl = bottom.current;
@@ -885,7 +885,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     vel = 0;
                     return;
                 }
-                const under = cardUnder();
+                // a card is taken by a press on the scene (the room or a screen), not on something laid over it
+                const under = (e.target === gl.domElement || topEl.contains(e.target) || bottomEl.contains(e.target)) && cardUnder();
                 if (under) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1047,6 +1048,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
 
             const tick = now => {
                 raf = requestAnimationFrame(tick);
+                if (live.current.paused) return;   // covered by the page (/fireworks): nothing to draw
                 const { open, talking, working } = live.current;
                 const gap = now - last;
                 dt = Math.min(0.05, gap / 1000);
