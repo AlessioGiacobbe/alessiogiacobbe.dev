@@ -25,7 +25,8 @@ const FAR = 1.9;                    // where (before the squeeze) a pack has fad
 const FOV = 22;
 const TRAIL = 0.035;                // moving, a pack trails behind by its speed times this (seconds) for every 1000 px from where it's held
 const LAG = 0.25;                   // and at most this far (in packs)
-const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';   // globals.css --ease-in-out
+const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';      // globals.css --ease-in-out: the table opening
+const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';    // globals.css --ease: the table closing, and the reduced-motion fade
 
 const clamp = x => Math.max(0, Math.min(1, x));
 const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
@@ -58,7 +59,8 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
     const live = useRef({});
     live.current = { open, origin, onShown, onClose };
 
-    // the table opens (or closes) as a circle at the origin; a change of mind halfway turns it round where it is
+    // the table opens as a circle from the origin, slowly (the packs land from there); it closes into it, quickly from the
+    // first frame. A change of mind halfway goes on from where the circle is. Reduced motion: a short fade instead
     useLayoutEffect(() => {
         const el = layer.current, motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const instant = first.current && !origin;
@@ -69,12 +71,18 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
         if (instant) return void onShown?.(true);
         const { width: w, height: h, top } = el.getBoundingClientRect();
         const x = origin?.x ?? w / 2, y = (origin?.y ?? innerHeight / 2) - top, r = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
-        const prev = clip.current, duration = motion ? (open ? 760 : 620) : 1;
-        const left = prev?.playState === 'running' ? 1 - prev.currentTime / prev.effect.getTiming().duration : 0;
+        // how open it is now, 0 to 1 (read before the running animation is cancelled)
+        const prev = clip.current, style = getComputedStyle(el);
+        const now = prev?.playState === 'running'
+            ? motion ? parseFloat(style.clipPath.match(/circle\(([\d.]+)px/)?.[1]) / r : parseFloat(style.opacity)
+            : NaN;
+        const from = Number.isFinite(now) ? Math.min(1, now) : open ? 0 : 1, to = open ? 1 : 0;
         prev?.cancel();
-        const anim = (clip.current = el.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
-            { duration, easing: EASE, fill: 'both', direction: open ? 'normal' : 'reverse' }));
-        anim.currentTime = left * duration;
+        const frames = motion
+            ? { clipPath: [`circle(${from * r}px at ${x}px ${y}px)`, `circle(${to * r}px at ${x}px ${y}px)`] }
+            : { opacity: [from, to] };
+        const duration = Math.max(120, (motion ? (open ? 760 : 420) : 200) * Math.abs(to - from));
+        const anim = (clip.current = el.animate(frames, { duration, easing: motion && open ? EASE : EASE_OUT, fill: 'both' }));
         anim.onfinish = () => {
             // open, it lets go of the circle (a bigger window later isn't cut off); shut, it hides first
             if (open) onShown?.(true);
@@ -172,6 +180,8 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
             const pan = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
             // how fast it's actually moving (whatever moves it, smoothed), and where it's held (or was last)
             const flow = { x: 0, y: 0 }, was = { x: 0, y: 0 };
+            // the wheel's distance still to go: covered over the next few frames, so a mouse's notches glide
+            const pend = { x: 0, y: 0 };
             let wind = [0, 0];
             let drag = null, pointer = null;
             const cos = Math.cos(TILT), sin = Math.sin(TILT);
@@ -191,6 +201,7 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
                 el.setPointerCapture(e.pointerId);
                 drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, t: performance.now(), moved: 0 };
                 vel.x = vel.y = 0;
+                pend.x = pend.y = 0;
                 wind = world(e.clientX, e.clientY);
                 el.style.cursor = 'grabbing';
             };
@@ -221,8 +232,8 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
             const onWheel = e => {
                 e.preventDefault();
                 const k = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? H : 1;
-                pan.x -= e.deltaX * k;
-                pan.y += e.deltaY * k;
+                pend.x -= e.deltaX * k;
+                pend.y += e.deltaY * k;
                 vel.x = vel.y = 0;
                 wind = world(e.clientX, e.clientY);
             };
@@ -233,8 +244,8 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
                 if (!step) return;
                 e.preventDefault();
                 wind = [0, 0];
-                vel.x += step[0] * 1100;
-                vel.y += step[1] * 1100;
+                if (step[0]) vel.x = step[0] * 1100;
+                if (step[1]) vel.y = step[1] * 1100;
             };
             el.addEventListener('pointerdown', onDown);
             el.addEventListener('pointermove', onMove);
@@ -265,6 +276,11 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
                     vel.x *= f;
                     vel.y *= f;
                 } else if (now - drag.t > 50) vel.x = vel.y = 0;
+                const glide = 1 - Math.exp(-dt * 20);
+                pan.x += pend.x * glide;
+                pan.y += pend.y * glide;
+                pend.x -= pend.x * glide;
+                pend.y -= pend.y * glide;
                 const k = Math.min(1, dt * 14), step = Math.max(dt, 0.001);
                 flow.x += ((pan.x - was.x) / step - flow.x) * k;
                 flow.y += ((pan.y - was.y) / step - flow.y) * k;
@@ -317,7 +333,7 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
                         let land = 1;
                         if (show) {
                             const d = Math.min(1.2, Math.hypot(px - show.x, py - show.y) / span), t = time - show.start;
-                            land = !motion ? (show.open ? 1 : 0) : show.open ? clamp((t - 0.15 - d * 0.5) / 0.6) : 1 - clamp((t - (1.2 - d) * 0.2) / 0.35);
+                            land = !motion ? 1 : show.open ? clamp((t - 0.15 - d * 0.5) / 0.6) : 1 - clamp((t - (1.2 - d) * 0.1) / 0.25);
                             if (show.open ? land < 1 : land > 0) landing = true;
                         }
                         alpha *= clamp(land * 3);
@@ -405,7 +421,7 @@ export default function Fireworks({ open, origin, label, back, onShown, onClose,
         <div ref={layer} role="region" aria-label={label} className="fireworks scene fixed inset-0 z-30">
             <div ref={mount} className="absolute inset-0 cursor-grab touch-none" />
             <button type="button" onClick={onClose}
-                className="pixel fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm text-[#4a3f30] shadow-lg">
+                className="pixel fixed left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-1 rounded-full border border-[#8a7a62] bg-white/90 py-1.5 pl-2.5 pr-4 text-sm text-[#4a3f30] shadow-lg active:translate-y-px">
                 <FiChevronLeft size={14} strokeWidth={3} />{back}
             </button>
         </div>

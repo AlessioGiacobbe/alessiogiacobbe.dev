@@ -57,6 +57,12 @@
     "dev_age_label": "{{years}} anni di esperienza",
     "present": "oggi",
     "download_cv": "Scarica il CV",
+    "taps": {
+        "3": "(tocco 3)",
+        "5": "(tocco 5)",
+        "7": "(tocco 7)",
+        "9": "(tocco 9)"
+    },
     "talk": {
         "chat": ["Lascia un saluto, o un disegno!", "Qui scrive chi passa a trovarmi: sii gentile!"],
         "intro": [

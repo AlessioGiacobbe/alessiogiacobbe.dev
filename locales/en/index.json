@@ -57,6 +57,12 @@
     "dev_age_label": "{{years}} years of experience",
     "present": "present",
     "download_cv": "Download CV",
+    "taps": {
+        "3": "(tap 3)",
+        "5": "(tap 5)",
+        "7": "(tap 7)",
+        "9": "(tap 9)"
+    },
     "talk": {
         "chat": ["Leave a hello, or a doodle!", "Everyone who drops by writes here: be nice!"],
         "intro": [

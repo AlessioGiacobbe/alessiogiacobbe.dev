@@ -127,9 +127,14 @@ export default function Home({ path }) {
     const [fwOrigin, setFwOrigin] = useState(null);
     const [fwShown, setFwShown] = useState(false);
     const taps = useRef({ n: 0, at: 0 });
+    const [tease, setTease] = useState(0);   // the tap on the head the dialogue box is answering (`taps.<n>`; 0: none)
+    const inputs = useRef([]);               // the last ten buttons pressed, for the cheat code
     const years = new Date().getFullYear() - 2019;
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
+    useEffect(() => setTease(0), [topic]);
+    const teases = t('taps', {}, { returnObjects: true });
+    const teased = tease && typeof teases === 'object' ? teases[tease] : null;
     const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title), t('present'))), [t]);
     const shellNames = useMemo(() => SHELL_NAMES.map(name => t(`colors.${name}`)), [t]);
     const go = useCallback(key => { press('btn_a'); setView(key); }, []);
@@ -157,6 +162,19 @@ export default function Home({ path }) {
         setFw(true);
         history.pushState({ fireworks: true }, '', `${lang === 'it' ? '/it' : ''}/fireworks`);
     }, [lang]);
+    // ↑ ↑ ↓ ↓ ← → ← → B A, on the keyboard (B and A, or Esc and Enter) or on the console's own buttons: the fireworks open
+    // from the bottom screen. True when this press finished it (the press then does nothing else)
+    const cheat = useCallback(input => {
+        const typed = (inputs.current = [...inputs.current, input].slice(-10)).join(' ');
+        if (typed.endsWith('up up down down')) import('../components/Fireworks').then(m => m.preload(), () => {});
+        if (typed !== 'up up down down left right left right b a') return false;
+        inputs.current = [];
+        const { left, top, width, height } = bottom.current.getBoundingClientRect();
+        openFireworks({ x: left + width / 2, y: top + height / 2 });
+        return true;
+    }, [openFireworks]);
+    // the console's buttons, clicked on the model: the cheat code first
+    const pressed = useCallback((name, dir) => cheat(name === 'dpad' ? dir : name.replace('btn_', '')) || button(name, dir), [cheat, button]);
     // back where it was opened from; loaded there, to the console's page
     const closeFireworks = useCallback(() => {
         if (history.state?.fireworks) return history.back();
@@ -171,11 +189,13 @@ export default function Home({ path }) {
         addEventListener('popstate', onPop);
         return () => removeEventListener('popstate', onPop);
     }, []);
-    // ten taps on the head, each soon after the last (from the fifth the labels start downloading)
+    // ten taps on the head, each soon after the last (from the fifth the labels start downloading). Some taps get an answer
+    // in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. After the tenth: its own, or the view's
     const tapHead = e => {
         const tap = taps.current, now = performance.now();
         tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
         tap.at = now;
+        if (teases[tap.n] || tap.n === 10) setTease(tap.n);
         if (tap.n === 5) import('../components/Fireworks').then(m => m.preload(), () => {});
         if (tap.n === 10) { tap.n = 0; openFireworks({ x: e.clientX, y: e.clientY }); }
     };
@@ -233,6 +253,8 @@ export default function Home({ path }) {
         const onKey = e => {
             if (fw) return;   // the fireworks have their own keys
             if (e.target.closest?.('input, textarea')) return;   // typing (the chat) is just typing
+            const input = ARROWS[e.key] ?? { a: 'a', A: 'a', Enter: 'a', b: 'b', B: 'b', Escape: 'b' }[e.key];
+            if (input && cheat(input)) return e.preventDefault();
             // browsing consoles: arrows move the carousel, Enter picks, Esc puts it back as it was
             if (browsing) {
                 if (e.key === 'Escape') setBrowsing(false);
@@ -250,7 +272,7 @@ export default function Home({ path }) {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [button, browsing, centre, pickShell, fw]);
+    }, [button, browsing, centre, pickShell, fw, cheat]);
 
     // the system menu: a long slot panel, two app panels side by side, a second slot, small icons at the bottom
     const panel = (key, className, children, i) => (
@@ -269,7 +291,7 @@ export default function Home({ path }) {
 
             {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
                 cards={cards} card={card} backdrop={backdrop} paused={fwShown}
-                onToggle={toggle} onButton={button} onPickShell={pickShell} onBrowse={browseShells}
+                onToggle={toggle} onButton={pressed} onPickShell={pickShell} onBrowse={browseShells}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
             {/* while three.js and the model load: where the console will be, it's powering on (clear of the window's top and
@@ -306,7 +328,7 @@ export default function Home({ path }) {
                             )}
                         </div>
                         <div className="px-2 pb-2">
-                            <SpeechBubble key={`${lang}:${topic === 'card' ? `card${card}` : topic}`} lines={t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
+                            <SpeechBubble key={`${lang}:${teased ? `tap${tease}` : topic === 'card' ? `card${card}` : topic}`} lines={teased ? [teased] : t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
                         </div>
                     </>}
                 </Screen>
