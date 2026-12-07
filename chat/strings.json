@@ -27,7 +27,6 @@
             "error_admin": "Not deleted: admin token refused",
             "remove": "Delete this message",
         "review": "Doodles waiting for approval",
-        "held": "Your doodle shows once Alessio approves it",
         "error_dupe": "You've already sent that",
         "error_queue": "Wait for your doodles to be approved first",
             "nowhere": "Somewhere"
@@ -61,7 +60,6 @@
             "error_admin": "Non eliminato: token admin rifiutato",
             "remove": "Elimina questo messaggio",
         "review": "Disegni in attesa di approvazione",
-        "held": "Il disegno apparirà quando Alessio lo approva",
         "error_dupe": "L'hai già mandato",
         "error_queue": "Aspetta che i tuoi disegni vengano approvati",
             "nowhere": "Da qualche parte"

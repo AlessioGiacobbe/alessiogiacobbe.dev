@@ -190,7 +190,6 @@
         "error_admin": "Not deleted: admin token refused",
         "remove": "Delete this message",
         "review": "Doodles waiting for approval",
-        "held": "Your doodle shows once Alessio approves it",
         "error_dupe": "You've already sent that",
         "error_queue": "Wait for your doodles to be approved first",
         "nowhere": "Somewhere"

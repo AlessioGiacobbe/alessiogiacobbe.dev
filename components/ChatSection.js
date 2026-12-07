@@ -171,7 +171,7 @@ export default function ChatSection({ t, nick, top, url }) {
             el.animate([{ transform: 'translateY(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
     };
 
-    // the room took the post (shown, or held for approval): the sheet is cleared and lifts, Send rests for the room's gap
+    // the room took the post: the sheet is cleared and lifts, Send rests for the room's gap
     const sent = () => {
         const was = pending.current.text;
         pending.current = null;
@@ -191,10 +191,10 @@ export default function ChatSection({ t, nick, top, url }) {
             if (m.ref && m.ref === pending.current?.ref) {
                 mine.current.add(message.id);
                 sent();
-            } else setSaid(message.text ? t('chat.said', { nick: message.nick, text: message.text }) : t('chat.doodle_by', { nick: message.nick }));
-            setMessages(list => [...list, message].slice(-HISTORY));
+            } else if (!mine.current.has(message.id)) setSaid(message.text ? t('chat.said', { nick: message.nick, text: message.text }) : t('chat.doodle_by', { nick: message.nick }));
+            // (a doodle of yours comes again once approved: it's already there)
+            setMessages(list => (list.some(x => x.id === message.id) ? list : [...list, message].slice(-HISTORY)));
         }
-        if (m.type === 'held' && m.ref === pending.current?.ref) { sent(); setNotice(t('chat.held')); }   // a doodle: it shows once approved
         if (m.type === 'delete') setMessages(list => list.filter(x => x.id !== m.id));
         if (m.type === 'clear') setMessages([]);
         if (m.type === 'error') {

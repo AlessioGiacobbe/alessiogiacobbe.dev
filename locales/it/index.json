@@ -190,7 +190,6 @@
         "error_admin": "Non eliminato: token admin rifiutato",
         "remove": "Elimina questo messaggio",
         "review": "Disegni in attesa di approvazione",
-        "held": "Il disegno apparirà quando Alessio lo approva",
         "error_dupe": "L'hai già mandato",
         "error_queue": "Aspetta che i tuoi disegni vengano approvati",
         "nowhere": "Da qualche parte"

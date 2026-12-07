@@ -72,7 +72,8 @@ export class ChatRoom extends DurableObject {
         const cc = request.headers.get('X-Chat-Country')?.match(/^(?!XX|T1)[A-Z]{2}$/)?.[0] ?? null;   // XX unknown, T1 Tor
         server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), origin: request.headers.get('X-Chat-Origin'), tokens: CONN_BURST, at: Date.now() });
         this.prune();
-        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL ORDER BY id`).toArray() });
+        // the history: what's approved, plus this IP's own doodles still waiting (its sender sees them as posted)
+        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id`, ip).toArray() });
         this.online();
         return new Response(null, { status: 101, webSocket: socket });
     }
@@ -106,8 +107,8 @@ export class ChatRoom extends DurableObject {
         const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc, held, conn.ip, conn.ua).one();
         this.prune(now);
         const message = { id, ts: now, ...post, cc: conn.cc };
-        if (held) {   // a doodle waits for the admin (approved, it goes to everyone); its sender gets its own ack
-            send(ws, { type: 'held', ref });
+        if (held) {   // a doodle waits for the admin: its sender (every socket of that client) sees it as posted, the others get it once approved
+            for (const other of this.ctx.getWebSockets(conn.client)) send(other, other === ws ? { type: 'msg', message, ref } : { type: 'msg', message });
             this.ctx.waitUntil(this.notify(message, conn));
             return;
         }
@@ -149,10 +150,11 @@ export class ChatRoom extends DurableObject {
         return message ? 1 : 0;
     }
 
+    // (a doodle still waiting goes quietly: its sender keeps seeing it until a reload, nobody else ever had it)
     remove(id) {
-        const { rowsWritten } = this.sql.exec('DELETE FROM messages WHERE id = ?', id);
-        this.broadcast({ type: 'delete', id });
-        return rowsWritten;
+        const gone = this.sql.exec('DELETE FROM messages WHERE id = ? RETURNING held', id).toArray();
+        if (gone.length && !gone[0].held) this.broadcast({ type: 'delete', id });
+        return gone.length;
     }
 
     clear() {
