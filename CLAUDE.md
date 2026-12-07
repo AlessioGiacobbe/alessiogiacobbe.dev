@@ -110,6 +110,9 @@ also draws the device as depth only (`ghost`), so a card can go behind it or int
 
 Screens are laid out at 320x240 CSS px (sizes in `styles/globals.css` and the components are "screen pixels").
 Handheld sizes the outer div to the screen's on-screen pixels and sets `zoom` on the inner one, so text rasterises 1:1.
+The screens are drawn by CSS3DRenderer in their own scene, `CSS_SCALE` (1000) times bigger than the model's world (copied each
+frame from markers on the model, with the camera as far again): it takes world units for CSS pixels, and in the model's few
+units Chrome, at the edge of its precision, left the bottom screen out of some frames with the console turned.
 Each <Screen>'s wrapper div is its "home" and must stay its only child (Handheld moves the node out and back).
 Layers, bottom to top: device canvas (WebGL: backdrop, consoles, cards), screens (DOM), top canvas (WebGL: depth-only device, a card over a screen).
 The top canvas is drawn only while a card is on it (`inked`); otherwise it's cleared once and left.
