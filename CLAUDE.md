@@ -46,6 +46,10 @@ angle in `occlude`, multiplying the final colour: about half the frame time of t
 a grain bump on the cards' plastic; film grain and a vignette over the whole page (`body::after`, `html::after`).
 Normals are rebuilt after `mergeVertices` (area-weighted): the exported ones leave diagonal shading seams on the shell. The occlusion's UVs
 are left out of that merge (their seams would split the normals) and the normals are copied back onto the model's own vertices.
+The hinge's knuckles and the lid's shell then get crease-aware normals (`crease`: area-weighted, only faces within 50° of a
+corner's own; they're un-indexed for it), or the sharp edges bled dark wedges along them on light shells. The lid's barrel
+(the hinge's middle) samples a white texel instead of the occlusion map: its strips there overlap another part's, and one
+band is a column a texel wide (grey patches and a wedge on a light shell).
 On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch, the on-screen power button or (when shut) a click anywhere toggle it.
 It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`).
 The top screen shows the head and the dialogue box; the bottom screen is the "game": a menu that opens one view at a time. B (or Esc) goes back.

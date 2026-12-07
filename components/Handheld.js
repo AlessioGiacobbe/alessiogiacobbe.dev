@@ -485,6 +485,47 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 g.setAttribute('normal', new THREE.BufferAttribute(to, 3));
                 g.setAttribute('uv', uv);
             });
+            // the lid's barrel (the hinge's middle, between the base's knuckles) has its occlusion in three strips that another
+            // part's overlaps (half of it took that part's shadows) and a band along it in a column one texel wide (it took
+            // its neighbours'): grey patches and a wedge on a light shell. It takes none (a white texel); the lights shade it.
+            // Its slot, in the middle, keeps its own
+            const lidShell = model.getObjectByName('lid').children.find(o => o.isMesh && o.material.name === 'Material');
+            {
+                const uv = lidShell.geometry.getAttribute('uv'), at = lidShell.geometry.getAttribute('position');
+                for (let i = 0; i < uv.count; i++) {
+                    const u = uv.getX(i) * 512, v = (1 - uv.getY(i)) * 512;
+                    const strips = (u > 348 && u < 395) || (u > 424 && u < 426);
+                    if (strips && v > 214 && v < 365 && Math.hypot(at.getY(i), at.getZ(i)) < 0.18) uv.setXY(i, 0.3, 0.5);
+                }
+            }
+            // where the hinge's knuckles and the lid's barrel meet flat faces at sharp edges, normals averaged across those
+            // bled a dark wedge along them (on a light shell). There a corner only takes in the faces within 50° of its own
+            // (still weighted by area), so the edges stay sharp; each face then has its own corners
+            const crease = mesh => {
+                const g = mesh.geometry.toNonIndexed(), at = g.getAttribute('position'), faces = at.count / 3, cos = Math.cos((50 * Math.PI) / 180);
+                const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), normals = [], units = [], sum = new THREE.Vector3();
+                for (let f = 0; f < faces; f++) {
+                    a.fromBufferAttribute(at, f * 3);
+                    b.fromBufferAttribute(at, f * 3 + 1).sub(a);
+                    c.fromBufferAttribute(at, f * 3 + 2).sub(a);
+                    normals.push(new THREE.Vector3().crossVectors(b, c));   // its length is twice the face's area
+                    units.push(normals[f].clone().normalize());
+                }
+                const key = i => `${Math.round(at.getX(i) * 1e4)},${Math.round(at.getY(i) * 1e4)},${Math.round(at.getZ(i) * 1e4)}`, corners = new Map();
+                for (let i = 0; i < at.count; i++) corners.set(key(i), [...(corners.get(key(i)) ?? []), Math.floor(i / 3)]);
+                const out = new Float32Array(at.count * 3);
+                for (let i = 0; i < at.count; i++) {
+                    const own = units[Math.floor(i / 3)];
+                    sum.set(0, 0, 0);
+                    for (const f of corners.get(key(i))) if (units[f].dot(own) >= cos) sum.add(normals[f]);
+                    sum.normalize().toArray(out, i * 3);
+                }
+                g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+                mesh.geometry.dispose();
+                mesh.geometry = g;
+            };
+            crease(model.getObjectByName('hinge').children.find(o => o.isMesh && o.material.name === 'Material'));
+            crease(lidShell);
             // no Start or Select: the two buttons go, and so does their printing on the base (the labels beside them)
             for (const name of ['btn_start', 'btn_select']) model.getObjectByName(name).removeFromParent();
             for (const o of model.getObjectByName('base').children) {
