@@ -77,7 +77,8 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
 - History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles kept back included; on
   connect you get the ones let through and your own IP's kept-back ones).
 - Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare), IP and user
-  agent (for the admin only, on the review page: never sent to the room; gone with the message), and whether it's kept back.
+  agent (for the admin only, on the review page, for every message: never sent to the room; gone with the message), and
+  whether it's kept back.
 
 ## Admin
 
@@ -94,11 +95,12 @@ Message ids are in the socket's frames (devtools, Network, WS, `hello` / `msg`).
 
 **Doodles.** A post with a doodle is stored `held` and sent only to its sender's sockets (and in the `hello` of that IP's
 connections), so it looks posted to them. Then Gemma 4 on Workers AI (`@cf/google/gemma-4-26b-a4b-it`, the doodle as a PNG,
-thinking off: about a second, 3.5 neurons, `unsafeDoodle` in `src/chat.js`) looks at it: SAFE and it's approved, a `msg` to
-everyone; UNSAFE, or no answer (no binding, error, 15 s), and it stays `held`: nobody else ever sees it, deleting it tells
-nobody. The review page, `GET /api/chat?review=<id>&s=<sig>`, lists every doodle kept back with who sent it (nick, country,
-IP, user agent) and Approve / Delete buttons (forms: `POST ?ok=<id>&s=<sig>` approves and broadcasts it as a `msg`,
-`POST ?no=<id>&s=<sig>` deletes). `sig` is HMAC-SHA256 of `review:<id>` with the admin token, cut to 32 hex characters: a
+thinking off, a sentence on what it is and then the verdict: about a second, 4 neurons, `unsafeDoodle` in `src/chat.js`)
+looks at it: SAFE and it's approved, a `msg` to everyone; UNSAFE, or no answer (no binding, error, 15 s, no verdict), and
+it stays `held`: nobody else ever sees it, deleting it tells
+nobody. The review page, `GET /api/chat?review=<id>&s=<sig>`, lists every message with who sent it (nick, country, IP, user
+agent), the doodles kept back first, with a Delete button each and Approve on the kept-back ones (forms: `POST ?ok=<id>&s=<sig>`
+approves and broadcasts it as a `msg`, `POST ?no=<id>&s=<sig>` deletes). `sig` is HMAC-SHA256 of `review:<id>` with the admin token, cut to 32 hex characters: a
 link works for its own message only and never carries the token; id 0 opens the whole queue (the page's admin mode links
 to it). Cost: 10,000 neurons a day are free on Workers Free, then $0.011 per 1,000: about 2,800 doodles a day free, then
 4 cents a thousand.

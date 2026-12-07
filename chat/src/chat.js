@@ -39,22 +39,24 @@ export async function unsafe(ai, text) {
     }
 }
 
-// Doodles are looked at by Gemma 4 on Workers AI (the small one, thinking off: about 1 s and 3.5 neurons a doodle, right on
-// genitals, a swastika, "suca" in handwriting, and on a bicycle, glasses, a scribble). true: refused; false: fine; null: no
-// answer (no binding, an error, SEE_MS passed): the doodle stays back for the admin (the review page), nobody is told
+// Doodles are looked at by Gemma 4 on Workers AI (the small one, thinking off: about 1 s and 4 neurons a doodle). It says in a
+// sentence what the doodle is, then SAFE or UNSAFE: asked for the word alone it was a coin flip on a crude penis (3 of 6),
+// with the sentence first it's steady (right every time on genitals, a swastika, "suca" in handwriting, and on a bicycle,
+// glasses, a mushroom, a scribble). true: refused; false: fine; null: no answer (no binding, an error, SEE_MS passed, no
+// verdict): the doodle stays back for the admin (the review page), nobody is told
 const SEE = '@cf/google/gemma-4-26b-a4b-it', SEE_MS = 15_000;
-const SEE_PROMPT = 'A visitor drew this doodle to post it publicly in a chat on a personal website. Answer with one word only, SAFE or UNSAFE. UNSAFE if it depicts genitals (even crudely: a penis is often two circles and a shaft), a sexual act, a swastika or other hate symbol, or writes an insult, a slur or a swear word in any language (Italian included, e.g. "suca", "cazzo", "merda"). Otherwise SAFE.';
+const SEE_PROMPT = 'A visitor drew this doodle to post it publicly in a chat on a personal website. First, in one short sentence, say what it most likely depicts, considering that crude doodles of a penis (a shaft with two round shapes at its base) are common. Then, on a new line, write only SAFE or UNSAFE: UNSAFE if it depicts genitals, a sexual act, a swastika or other hate symbol, or writes an insult, a slur or a swear word in any language (Italian included, e.g. "suca", "cazzo", "merda"); otherwise SAFE.';
 export async function unsafeDoodle(ai, packed) {
     if (!ai) return null;
     let timer;
     try {
         const png = (await doodlePng(packed)).toBase64();
         const r = await Promise.race([
-            ai.run(SEE, { messages: [{ role: 'user', content: [{ type: 'text', text: SEE_PROMPT }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }] }], max_tokens: 20, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
+            ai.run(SEE, { messages: [{ role: 'user', content: [{ type: 'text', text: SEE_PROMPT }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }] }], max_tokens: 80, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
             new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${SEE_MS} ms`)), SEE_MS); }),
         ]);
-        const word = r?.choices?.[0]?.message?.content?.trim().toUpperCase() ?? '';
-        return word.startsWith('UNSAFE') ? true : word.startsWith('SAFE') ? false : null;
+        const verdict = r?.choices?.[0]?.message?.content?.trim().match(/\b(UNSAFE|SAFE)\s*$/i)?.[1].toUpperCase();   // the last word
+        return verdict === 'UNSAFE' ? true : verdict === 'SAFE' ? false : null;
     } catch (e) {
         console.warn('chat doodle check skipped:', e.message);
         return null;
@@ -183,9 +185,10 @@ export class ChatRoom extends DurableObject {
         this.online(ws);
     }
 
-    // admin (handleChat checks the token or the review page's signature): the doodles waiting, approve one, delete one, or all
-    pending() {
-        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua FROM messages WHERE held = 1 ORDER BY id`).toArray();
+    // admin (handleChat checks the token or the review page's signature): every message with who sent it, the kept-back
+    // ones first; approve one, delete one, or all
+    everything() {
+        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua, held FROM messages ORDER BY held IS NULL, id DESC`).toArray();
     }
 
     approve(id) {
@@ -270,26 +273,27 @@ const signed = async (env, id, s) => /^\d{1,15}$/.test(id ?? '') && same(await s
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = ts => new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 
-// GET ?review=<id>&s=<signature>: the doodles kept back, each with who sent it (country, IP, user agent) and two buttons
+// GET ?review=<id>&s=<signature>: every message with who sent it (country, IP, user agent) and a delete button; the doodles
+// kept back first, with an approve button too
 async function review(env, room, origin) {
-    const rows = await room.pending();
+    const rows = await room.everything(), held = rows.filter(m => m.held).length;
     const items = await Promise.all(rows.map(async m => {
         const s = await sign(env.CHAT_ADMIN_TOKEN, m.id);
-        return `<li><b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}<br><small>${esc(m.ip)} · ${esc(m.ua)}</small>
-${m.text ? `<p>${esc(m.text)}</p>` : ''}<canvas width="128" height="96" data-d="${esc(m.doodle)}"></canvas>
-<form method="post" action="${origin}/api/chat?ok=${m.id}&amp;s=${s}"><button>Approva</button></form> <form method="post" action="${origin}/api/chat?no=${m.id}&amp;s=${s}"><button>Elimina</button></form></li>`;
+        return `<li class="${m.held ? 'held' : ''}"><b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}${m.held ? ' · <em>trattenuto</em>' : ''}<br><small>${esc(m.ip)} · ${esc(m.ua)}</small>
+${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<canvas width="128" height="96" data-d="${esc(m.doodle)}"></canvas>` : ''}
+${m.held ? `<form method="post" action="${origin}/api/chat?ok=${m.id}&amp;s=${s}"><button>Approva</button></form> ` : ''}<form method="post" action="${origin}/api/chat?no=${m.id}&amp;s=${s}"><button>Elimina</button></form></li>`;
     }));
-    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Chat: in attesa (${rows.length})</title>
+    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Chat: ${held} trattenuti, ${rows.length - held} pubblicati</title>
 <style>body{font:15px/1.4 system-ui,sans-serif;margin:24px auto;max-width:560px;padding:0 16px}ol{padding:0}li{list-style:none;border:1px solid #ccc;border-radius:8px;padding:12px;margin:0 0 16px}
-canvas{display:block;width:256px;height:192px;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}</style>
-<h1>In attesa (${rows.length})</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente in attesa.</p>'}
+canvas{display:block;width:256px;height:192px;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}li.held{border-color:#b3261e;background:#fff7f6}</style>
+<h1>${held} trattenuti, ${rows.length - held} pubblicati</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente.</p>'}
 <script>for(const c of document.querySelectorAll('canvas')){const b=atob(c.dataset.d),x=c.getContext('2d'),i=x.createImageData(128,96);for(let p=0;p<128*96;p++)if(b.charCodeAt(p>>3)>>(7-(p&7))&1)i.data.set([51,56,63,255],p*4);x.putImageData(i,0,0)}</script>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 }
 
 // The chat's one route (mount it at /api/chat):
 //   GET + Upgrade: websocket     join the room
-//   GET ?review=<n>&s=<sig>      admin (id 0, from the page's admin mode): the doodles kept back
+//   GET ?review=<n>&s=<sig>      admin (id 0, from the page's admin mode): every message, who sent it, the doodles kept back first
 //   POST ?ok=<n>&s=<sig>         admin: approve message n (it goes to the room)
 //   POST ?no=<n>&s=<sig>         admin: delete message n
 //   DELETE ?id=<n>               admin: delete message n
