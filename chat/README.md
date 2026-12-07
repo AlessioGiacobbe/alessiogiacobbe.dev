@@ -53,9 +53,11 @@ Room to client:
 
 A doodle is the strokes that drew it, in order, on a 128x96 sheet: `{t, s, c, p}`, `t` 'p' pen | 'e' eraser, `s` the nib (1 2
 for the pen, 4 8 for the eraser, in pixels), `c` 'i' ink | 'r' rainbow (pen only), `p` the points, three base64 characters
-each (x 0-127 and y 0-95 in 14 bits). `trace` in `src/protocol.js` draws it, the same on the page and in the room (a nib
+each (x 0-127 and y 0-95 in 14 bits), and `a`, `m` (optional, together): when the stroke started, in ms after the doodle's
+first, and how long it took, so it replays at its own pace. `trace` in `src/protocol.js` draws it, the same on the page and in the room (a nib
 stamped along the lines between the points, nothing on the first 12 rows, the hue turning along a rainbow stroke); the page
-replays a newly arrived one stroke by stroke. At most 256 strokes and 4000 points. One that leaves nothing drawn counts as
+replays a newly arrived one stroke by stroke, as it was drawn (and the last three on connect). At most 256 strokes and
+4000 points. One that leaves nothing drawn counts as
 no doodle.
 
 ## Limits

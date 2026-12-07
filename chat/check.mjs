@@ -19,6 +19,8 @@ assert.equal(bitmap([line, { t: 'e', s: 8, c: 'i', p: encodePoints([[0, 20]]) }]
 // accepted, and cleaned
 assert.deepEqual(post({ text: '  hi\n\tthere ', ref: 'abc123' }), { post: { nick: 'Comet42', text: 'hi there', doodle: null }, ref: 'abc123' });
 assert.deepEqual(post({ doodle }).post, { nick: 'Comet42', text: '', doodle });
+assert.deepEqual(post({ doodle: [{ ...line, a: 10, m: 500, z: 1 }] }).post.doodle, [{ ...line, a: 10, m: 500 }]);   // its timing kept, the rest not
+assert.deepEqual(post({ doodle: [{ ...line, a: -1, m: 500 }] }).post.doodle, doodle);                           // timing that makes no sense: dropped
 assert.equal(post({ text: 'a‮b​c\u0000d' }).post.text, 'abcd');                  // bidi override, zero-width space, NUL
 assert.equal(post({ text: '👩‍💻' }).post.text, '👩‍💻');                          // the joiner stays
 assert.equal(post({ text: 'q́̂̃̄' }).post.text, 'q́̂');     // two marks at most
