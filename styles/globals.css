@@ -109,7 +109,10 @@
   .ds-battery > .on { background: var(--ds-ink); }
   .ds-battery.low > .on { background: #e02424; }
   .ds-chip { display: inline-flex; align-items: center; height: 14px; padding: 0 4px; border: 1px solid #9ea3aa; border-radius: 2px; background: #fff; }
-  .ds-title { display: grid; flex-shrink: 0; place-items: center; height: 22px; border-bottom: 1px solid #9ea3aa; background: linear-gradient(#f4f5f6, #cdd1d6); font-size: 13px; }
+  .ds-title { display: grid; flex-shrink: 0; place-items: center; height: 22px; overflow: hidden; border-bottom: 1px solid #9ea3aa; background: linear-gradient(#f4f5f6, #cdd1d6); font-size: 13px;
+    transition: height 240ms var(--ease-in-out), border-bottom-width 240ms var(--ease-in-out), opacity 180ms var(--ease); }
+  /* folded away (the menu, the chat), like a .ds-slide in the bottom bar */
+  .ds-title.is-off { height: 0; border-bottom-width: 0; opacity: 0; }
   .ds-icons { display: flex; flex-shrink: 0; align-items: center; gap: 4px; height: 26px; padding: 0 5px 3px; transition: background-color 200ms var(--ease), border-color 200ms var(--ease); }
   /* a bar button that comes and goes with the view (back, eject): the row opens room for it, so the others slide over,
      and it fades in; leaving, the other way round. Its grid track animates where a width can't (auto); the 1px padding

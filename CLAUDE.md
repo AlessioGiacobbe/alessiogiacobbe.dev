@@ -140,7 +140,8 @@ cells come and go seamlessly; only cells that can show exist (a pool). Getting t
 shared progress read every frame): Handheld's camera goes down (`strip`: the consoles, screens and tags go up out of the window)
 and its backdrop turns into the table's cream (the blit's `cream`), while the packs come up from below as far (`RISE`, the
 bottom rows a little later); then the layer's own cream takes over, unseen. Back, the other way, quicker. Reduced motion: a
-fade. `onShown` pauses Handheld's tick while it's all there. It's mounted hidden from the fifth tap (or ↑↑↓↓) and warmed up
+fade. Loaded at /fireworks, the packs rise in the same way over the page's cream. `onShown` pauses Handheld's tick while it's
+all there. It's mounted hidden from the fifth tap (or ↑↑↓↓) and warmed up
 before it moves (labels uploaded, shaders compiled), so the move starts at once and doesn't stall; clicks pass through the
 layer until it's all there. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
@@ -166,7 +167,8 @@ To use a new photo, rerun the script (setup steps in its docstring). `three` is 
 ### Design system
 
 Inside the screens, a handheld system-menu look (an original rendition: own icons from react-icons, no console assets):
-striped grid with dotted crossings (`.ds-grid`), status bar of chips (`.ds-status`, `.ds-chip`), title bar (`.ds-title`),
+striped grid with dotted crossings (`.ds-grid`), status bar of chips (`.ds-status`, `.ds-chip`), title bar (`.ds-title`, folded
+away with `.is-off` in the menu and the chat),
 small system icons along the bottom (`.ds-icons` + `.ds-btn`), bevelled panels (`.ds-panel`: long `.ds-slot`, square-ish `.ds-app`)
 whose cursor is a blue frame with breathing corner brackets, plain cards (`.ds-card`), glass over each screen (`.ds::after`).
 Tokens are CSS variables in `styles/globals.css` (`--color-*`, `--ds-*`). Fonts: Nunito for text, Pixelify Sans (`.pixel`) for system labels.

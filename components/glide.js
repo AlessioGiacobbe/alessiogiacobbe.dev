@@ -8,9 +8,9 @@ let from = 0, to = 0, start = 0, time = 1, curve = out;
 
 export const at = (now = performance.now()) => from + (to - from) * curve(Math.min(1, Math.max(0, (now - start) / time)));
 
-export const go = (open, { motion = true, instant = false } = {}) => {
+export const go = (open, { motion = true } = {}) => {
     const now = performance.now();
-    from = instant ? +open : at(now);
+    from = at(now);
     to = +open;
     start = now;
     time = Math.max(120, (motion ? (open ? 1100 : 650) : 200) * Math.abs(to - from));

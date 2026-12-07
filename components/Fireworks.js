@@ -17,8 +17,8 @@ import { DNA, createSky } from './pyro';
 // and their fireworks (their DNA: pyro.js) go up together, over each other; the bursts light the table and the packs. A
 // tap in the sky meanwhile bursts one more there. Its own type: Nunito at its heaviest, not the console's pixels.
 // `open` brings it in (glide.js): the console goes up out of the window and the packs come up from below as the cream
-// fades in, and back. Without an `origin` the first time (loaded at /fireworks) it's just there. onShown(true) once it's
-// all here (the console can rest), onShown(false) as it starts to go.
+// fades in, and back (loaded at /fireworks, they rise in over the page's cream). onShown(true) once it's all here (the
+// console can rest), onShown(false) as it starts to go.
 export const COVERS = ['air-travel', 'atomic', 'beast-crackers', 'big-apple-bomb', 'black-bat', 'cherry', 'double-voice', 'eagle-rocket', 'hot-giraffe',
     'kwong-man-loong', 'mad-dog', 'magical-shots', 'phoenix-rocket', 'poha', 'super-charged', 'super-flash', 'thunder-bomb', 'wong-kwong-hing'];
 const url = name => `/covers/${name}.webp`;   // made by scripts/covers.mjs
@@ -60,7 +60,7 @@ function packGeometry(THREE, w, h) {
     return box;
 }
 
-export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
+export default function Fireworks({ open, onShown, onClose, onFail }) {
     const { t } = useTranslation('index');
     const layer = useRef(null);
     const mount = useRef(null);
@@ -72,20 +72,20 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
     const ready = useRef(false);      // the scene can draw (the move waits for it)
     const first = useRef(true);
     const live = useRef({});
-    live.current = { open, origin, onShown, onClose };
+    live.current = { open, onShown, onClose };
     const [focus, setFocus] = useState(-1);       // the pack (its cover) picked up
     const [picked, setPicked] = useState([]);     // the pile's covers, bottom up, at most three
     const [showing, setShowing] = useState(false);
     const [settled, setSettled] = useState(false);   // it's all here: its buttons show
 
-    // the move starts once the scene can draw (or from there, once it can); going, the console draws again at once
+    // the move starts once the scene can draw (or from there, once it can; loaded at /fireworks, the packs rise in over the
+    // page's cream the same way); going, the console draws again at once
     useLayoutEffect(() => {
         if (first.current && !open) return;   // mounted ahead, to be ready: hidden until it's opened
         const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const instant = first.current && !origin;
         first.current = false;
         layer.current.style.visibility = 'visible';
-        if (instant || ready.current) glide.go(open, { motion, instant });
+        if (ready.current) glide.go(open, { motion });
         if (!open) { onShown?.(false); setSettled(false); }
         wake.current?.();
     }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -383,10 +383,10 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 if (open !== shown) {
                     shown = open;
                     arrived = false;
-                    // going: the sky goes out and the pack picked up is back on the table (the row stays)
+                    // going: the sky goes out and the pack picked up goes back to the table (the row stays)
                     if (!open) {
                         stop();
-                        if (held) { held.item.lifted = false; drop(held.mesh); held = null; setFocus(-1); }
+                        putBack();
                     }
                 }
                 // where the pack picked up and the pile go (read before anything is written to the page)
@@ -690,8 +690,8 @@ export default function Fireworks({ open, origin, onShown, onClose, onFail }) {
                 <button ref={heap} type="button" disabled={!picked.length || showing} onClick={() => api.current?.remove()}
                     aria-label={picked.length ? t('fireworks_remove_named', { name: nameOf(picked[picked.length - 1]) }) : undefined}
                     className="pointer-events-auto absolute inset-0 disabled:pointer-events-none" />
-                <div className="absolute inset-x-0 bottom-3 flex justify-center">
-                    {!settled ? null : picked.length === 3 && !showing && focus < 0 ? (
+                <div className={`${settled ? '' : 'leave'} absolute inset-x-0 bottom-3 flex justify-center`}>
+                    {picked.length === 3 && !showing && focus < 0 ? (
                         <button key="go" type="button" onClick={() => api.current?.launch()}
                             className="settle pointer-events-auto rounded-full bg-[#ea580c] px-6 py-2.5 text-lg font-black leading-none tracking-tight text-white shadow-[0_4px_0_#9a3412,0_10px_24px_rgb(154_52_18/0.35)] transition-[transform,box-shadow] duration-100 active:translate-y-[3px] active:shadow-[0_1px_0_#9a3412,0_4px_12px_rgb(154_52_18/0.3)]">
                             {t('fireworks_launch')}
