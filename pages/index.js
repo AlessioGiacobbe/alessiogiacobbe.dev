@@ -221,6 +221,9 @@ export default function Home({ path }) {
             if (THEMES[saved[0]]) setTheme(saved[0]);
             if (SHELLS[saved[1]]) setShell(saved[1]);
             if (saved[2] in BACKDROPS) setBackdrop(saved[2]);
+            // `#admin=<token>` once (the chat's admin token, chat/README.md): kept on this device and taken off the URL
+            const admin = location.hash.match(/^#admin=(.+)$/)?.[1];
+            if (admin) { localStorage.setItem('ds-chat-admin', admin); history.replaceState(null, '', location.pathname); }
         } catch {}
     }, []);
     useEffect(() => paint(theme), [theme]);

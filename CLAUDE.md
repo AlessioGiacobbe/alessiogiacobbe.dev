@@ -17,8 +17,9 @@ Hosted on Cloudflare Workers (`wrangler.jsonc`): the static `dist/` as Workers S
 request (apex → www 308, `/` → `/it` 307 for browsers preferring Italian unless the `lang` cookie says otherwise, immutable caching for `/assets/*`).
 `/api/chat` goes to the visitors' chat: a Durable Object (`ChatRoom`, binding `CHAT_ROOM`, from `chat/src/chat.js`) holding one room's
 WebSockets and history (SQLite storage). Wire format, limits and moderation (a word list in `chat/src/protocol.js`, then Llama Guard on
-Workers AI, binding `AI`, real model and billed even under `wrangler dev`; admin deletes with the `CHAT_ADMIN_TOKEN` secret) are in
-`chat/README.md`. In `yarn dev` Vite proxies `/api/chat` to the chat's own Worker: `cd chat && npm run dev`.
+Workers AI, binding `AI`, real model and billed even under `wrangler dev`; doodles wait for the admin's approval: a mail with a link
+to a review page, Email Sending binding `EMAIL`; admin deletes with the `CHAT_ADMIN_TOKEN` secret, also from the page's admin
+mode, `#admin=<token>`) are in `chat/README.md`. In `yarn dev` Vite proxies `/api/chat` to the chat's own Worker: `cd chat && npm run dev`.
 
 ## Architecture
 
