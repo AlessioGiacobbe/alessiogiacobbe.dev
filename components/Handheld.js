@@ -625,6 +625,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             window.addEventListener('ds-press', onPress);
 
             // screens: the bottom faces +y in its node, the top faces -y (its lid is modelled shut), both with up away from the hinge
+            // CSS3DRenderer takes world units for CSS pixels: with the model's (a few across) the screens' transforms ran
+            // through a perspective term near zero and a scale of 0.003, and Chrome, at the edge of its precision, left the
+            // bottom screen out of some frames with the console turned (it blinked). They're drawn in a world CSS_SCALE times
+            // bigger (the same picture): the screens copied from the model, and a camera as far again
+            const cssScene = new THREE.Scene(), cssCamera = new THREE.PerspectiveCamera(), CSS_SCALE = 1000;
+            const cssUp = new THREE.Matrix4().makeScale(CSS_SCALE, CSS_SCALE, CSS_SCALE);
             const screens = [['screen_bottom', bottomEl, -1], ['screen_top', topEl, 1]].map(([name, element, side]) => {
                 const mesh = node(name);
                 mesh.geometry.computeBoundingBox();
@@ -634,9 +640,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 anchor.position.y -= side * 0.003;
                 anchor.rotation.x = side * Math.PI / 2;
                 mesh.add(anchor);
-                const obj = new CSS3DObject(element);
-                anchor.add(obj);
-                return { anchor, obj, element };
+                // the element's place on the model (a marker), and the element in the CSS scene (placed from the marker)
+                const mark = new THREE.Object3D(), obj = new CSS3DObject(element);
+                anchor.add(mark);
+                obj.matrixAutoUpdate = obj.matrixWorldAutoUpdate = false;
+                cssScene.add(obj);
+                return { anchor, mark, obj, element };
             });
             const [bottomScreen, topScreen] = screens;
 
@@ -874,10 +883,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 bgUniforms.uPixel.value = 1;
                 // each screen element takes its on-screen pixel size so text rasterises 1:1, and zooms its 320x240 layout to fit
                 const L = Math.round(k * SW);
-                for (const { obj, element } of screens) {
+                for (const { mark, element } of screens) {
                     Object.assign(element.style, { width: `${L}px`, height: `${L * 0.75}px` });
                     Object.assign(element.firstElementChild.style, { width: `${UI}px`, height: `${UI * 0.75}px`, zoom: L / UI });
-                    obj.scale.setScalar(SW / L);
+                    mark.scale.setScalar(SW / L);
                 }
                 layout();
             };
@@ -1486,7 +1495,12 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 deviceOpen.value = THREE.MathUtils.clamp(lid.rotation.x / OPEN, 0, 1);
                 gl.render(scene, camera);
                 gl.render(cardScene, camera);   // against the device's depth still in the buffer
-                css.render(scene, camera);
+                // (the scene's world matrices were brought up to date by its render just above)
+                for (const { mark, obj } of screens) obj.matrixWorld.multiplyMatrices(cssUp, mark.matrixWorld);
+                cssCamera.copy(camera);
+                cssCamera.position.multiplyScalar(CSS_SCALE);
+                cssCamera.updateMatrixWorld();
+                css.render(cssScene, cssCamera);
 
                 if (ink || inked) pen.clear();
                 if (ink) pen.render(penScene, camera);
