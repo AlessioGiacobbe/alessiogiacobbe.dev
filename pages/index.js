@@ -134,6 +134,7 @@ export default function Home({ path }) {
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
     useEffect(() => setTease(0), [topic]);
+    useEffect(() => { if (fwShown) setTease(0); }, [fwShown]);   // out of sight, the box goes back to the view's lines
     const teases = t('taps', {}, { returnObjects: true });
     const teased = tease && typeof teases === 'object' ? teases[tease] : null;
     const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title), t('present'))), [t]);
@@ -191,13 +192,15 @@ export default function Home({ path }) {
         return () => removeEventListener('popstate', onPop);
     }, []);
     // ten taps on the head or its dialogue box, each soon after the last (from the fifth the fireworks get ready, hidden). Some
-    // taps get an answer in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. After the tenth:
-    // its own, or the view's. From the keyboard (Enter on the box) the fireworks open from the box's middle
+    // taps get an answer in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. The ninth's
+    // promises something: while it's up, the next tap opens them, however long it took to read; and it stays up as the
+    // console goes (the view's lines come back while it's out of sight). From the keyboard (Enter on the box) the fireworks
+    // open from the box's middle
     const tapHead = e => {
         const tap = taps.current, now = performance.now();
-        tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
+        tap.n = now - tap.at < 1200 || tease === 9 ? tap.n + 1 : 1;
         tap.at = now;
-        if (teases[tap.n] || tap.n === 10) setTease(tap.n);
+        if (teases[tap.n]) setTease(tap.n);
         if (tap.n === 5) setFwUsed(true);
         if (tap.n !== 10) return;
         tap.n = 0;
