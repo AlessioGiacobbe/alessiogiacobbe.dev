@@ -1,17 +1,20 @@
 // Self-check of the chat's validation (src/protocol.js): `npm run check`. Prints "ok" or throws.
 import assert from 'node:assert/strict';
-import { DOODLE_W, DOODLE_H, DOODLE_B64, MAX_TEXT, clientKey, packDoodle, parsePost, randomNick, unpackDoodle } from './src/protocol.js';
+import { DOODLE_W, MAX_POINTS, MAX_TEXT, bitmap, clientKey, decodePoints, encodePoints, parsePost, randomNick } from './src/protocol.js';
 
-const blank = new Uint8Array(DOODLE_W * DOODLE_H);
-const dot = blank.slice();
-dot[0] = dot[DOODLE_W * DOODLE_H - 1] = dot[DOODLE_W + 5] = 1;
-const doodle = packDoodle(dot);
+const line = { t: 'p', s: 1, c: 'i', p: encodePoints([[0, 20], [127, 95]]) };
+const doodle = [line];
 const post = fields => parsePost({ type: 'post', nick: 'Comet42', ...fields });
 
-// the format: fixed size, round trip, leftmost pixel in the high bit
-assert.equal(doodle.length, DOODLE_B64);
-assert.deepEqual(unpackDoodle(doodle), dot);
-assert.equal(atob(doodle).charCodeAt(0), 0x80);
+// the points: three characters each, round trip, the corners
+assert.equal(encodePoints([[127, 95]]).length, 3);
+assert.deepEqual(decodePoints(encodePoints([[0, 0], [127, 95], [64, 12]])), [[0, 0], [127, 95], [64, 12]]);
+// drawing: a line's ends are inked, nothing above the first line, the eraser takes ink off
+const bits = bitmap(doodle);
+assert.equal(bits[20 * DOODLE_W], 1);
+assert.equal(bits[95 * DOODLE_W + 127], 1);
+assert.ok(bits.slice(0, 12 * DOODLE_W).every(b => !b));
+assert.equal(bitmap([line, { t: 'e', s: 8, c: 'i', p: encodePoints([[0, 20]]) }])[20 * DOODLE_W], 0);
 
 // accepted, and cleaned
 assert.deepEqual(post({ text: '  hi\n\tthere ', ref: 'abc123' }), { post: { nick: 'Comet42', text: 'hi there', doodle: null }, ref: 'abc123' });
@@ -26,10 +29,15 @@ assert.equal(post({ text: 'hi', ref: '<bad ref>' }).ref, undefined);
 // rejected
 assert.equal(post({ text: 'x'.repeat(MAX_TEXT + 1) }).error, 'invalid');
 assert.equal(post({ text: '   ' }).error, 'empty');
-assert.equal(post({ doodle: packDoodle(blank) }).error, 'empty');                        // a blank page is no doodle
-assert.equal(post({ doodle: doodle.slice(1) }).error, 'invalid');                        // wrong size
-assert.equal(post({ doodle: `${doodle.slice(0, -4)}AA==` }).error, 'invalid');           // padding: not the format
-assert.equal(post({ doodle: `${doodle.slice(0, -1)}!` }).error, 'invalid');              // not base64
+assert.equal(post({ doodle: [{ t: 'e', s: 4, c: 'i', p: encodePoints([[5, 50]]) }] }).error, 'empty');   // only the eraser: nothing drawn
+assert.equal(post({ doodle: [{ t: 'p', s: 2, c: 'i', p: encodePoints([[5, 5]]) }] }).error, 'empty');    // only above the first line
+assert.equal(post({ doodle: [{ t: 'e', s: 4, c: 'r', p: line.p }] }).error, 'invalid');                  // no rainbow eraser
+assert.equal(post({ doodle: [{ ...line, s: 3 }] }).error, 'invalid');                                    // no such nib
+assert.equal(post({ doodle: [{ ...line, p: 'AB' }] }).error, 'invalid');                                 // not three characters a point
+assert.equal(post({ doodle: [{ ...line, p: 'AB!' }] }).error, 'invalid');                                // not base64
+assert.equal(post({ doodle: [{ ...line, p: encodePoints([[128, 0]]) }] }).error, 'invalid');            // off the sheet
+assert.equal(post({ doodle: [{ ...line, p: encodePoints(Array(MAX_POINTS + 1).fill([64, 64])) }] }).error, 'invalid');
+assert.equal(post({ doodle: 'AAAA' }).error, 'invalid');
 assert.equal(post({ doodle: 42 }).error, 'invalid');
 assert.equal(post({ text: ['hi'] }).error, 'invalid');
 assert.equal(post({ nick: 'А', text: 'hi' }).error, 'nick');                             // Cyrillic only: nothing left
