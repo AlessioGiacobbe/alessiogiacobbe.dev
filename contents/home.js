@@ -19,12 +19,6 @@ export const sectionsItems = [
     // `icon` (optional) goes beside the title
     items: [
       {
-        title: "squeeze",
-        description: "squeeze_descr",
-        icon: "lemon",
-        links: [{ icon: "itch", link: "https://alessiogiacobbe.itch.io/squeeze" }]
-      },
-      {
         title: "gravity_swinger",
         description: "gravity_swinger_descr",
         icon: "ship",
