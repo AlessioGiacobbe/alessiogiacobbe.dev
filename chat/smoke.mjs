@@ -91,7 +91,7 @@ const sig = async id => {
 assert.equal((await fetch(`${URL_}?review=0&s=${'0'.repeat(32)}`)).status, 401); step('review page with a wrong signature: 401');
 const page = await (await fetch(`${URL_}?review=0&s=${await sig(0)}`)).text();
 const heldId = Number(page.match(/\?ok=(\d+)&/)[1]);
-assert.ok(page.includes(packDoodle(bits)) && page.includes(' · node</small>')); step('review page: the doodle waits there, with the user agent');
+assert.ok(page.includes(packDoodle(bits)) && page.includes(' · node</small>') && page.includes('hello from A')); step('review page: the doodle waits there, with the user agent, and the posted message too');
 assert.equal((await fetch(`${URL_}?ok=${heldId}&s=${await sig(0)}`, { method: 'POST', redirect: 'manual' })).status, 401); step("approve with another id's signature: 401");
 assert.equal((await fetch(`${URL_}?ok=${heldId}&s=${await sig(heldId)}`, { method: 'POST', redirect: 'manual' })).status, 303);
 const drawn = await a.next('msg');
