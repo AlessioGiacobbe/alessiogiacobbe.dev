@@ -76,13 +76,14 @@ await sleep(3100);
 a.post({ text: 'hello from A', ref: 'a2' });
 assert.equal((await a.next('error')).code, 'dupe'); step('the same post again within 10 min: dupe');
 
-// a doodle waits for the admin: its sender is told, nobody gets a msg; the review page (signed) lists it; approved, it goes
-// to everyone, without the sender's IP or user agent
+// a doodle waits for the admin: its sender sees it as posted (A too: same IP), the review page (signed) lists it; approved,
+// it goes to everyone, without the sender's IP or user agent
 await sleep(3100);
 const bits = new Uint8Array(DOODLE_W * DOODLE_H).map((_, i) => (i % 7 === 0 ? 1 : 0));
 b.post({ doodle: packDoodle(bits), ref: 'b2' });
-assert.equal((await b.next('held')).ref, 'b2');
-await assert.rejects(a.next('msg', 500)); step('doodle: held, the sender told, not broadcast');
+const held = await b.next('msg');
+assert.equal(held.ref, 'b2');
+assert.equal((await a.next('msg')).message.id, held.message.id); step('doodle: held, shown to its sender (and that IP) as posted');
 const sig = async id => {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`review:${id}`)))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 32);
@@ -96,6 +97,7 @@ assert.equal((await fetch(`${URL_}?ok=${heldId}&s=${await sig(heldId)}`, { metho
 const drawn = await a.next('msg');
 await b.next('msg');
 assert.equal(drawn.message.id, heldId);
+assert.equal(heldId, held.message.id);
 assert.ok(!('ip' in drawn.message) && !('ua' in drawn.message) && !('held' in drawn.message));
 assert.deepEqual(unpackDoodle(drawn.message.doodle), bits); step('approved: broadcast and decoded, nothing private in it');
 

@@ -2,7 +2,8 @@
 
 One shared room where visitors post a short line of text and/or a small 1-bit doodle. A Cloudflare Durable Object
 keeps the history (SQLite storage) and the sockets (WebSocket Hibernation API); `components/ChatSection.js` is the
-view for the bottom screen. A doodle waits for the admin's approval (a mail with a link to the review page) before it shows.
+view for the bottom screen. A doodle waits for the admin's approval (a mail with a link to the review page) before the others
+see it; its sender sees it as posted all along.
 
 | file | what |
 | --- | --- |
@@ -39,8 +40,8 @@ Room to client:
 
 ```js
 { type: 'hello', cc, messages: [message, ...] }   // on connect: your country (or null), the history, oldest first
-{ type: 'msg', message, ref? }                 // a new message to everyone; `ref` only to its sender (the ack)
-{ type: 'held', ref }                          // to the sender: the doodle waits for approval (a `msg` to everyone once approved)
+{ type: 'msg', message, ref? }                 // a new message to everyone; `ref` only to its sender (the ack). A doodle: to its sender's
+                                               // sockets only, then to everyone once approved (the sender gets it again: same id)
 { type: 'online', n }                          // open sockets, on every join and leave
 { type: 'error', code, ref, retry? }           // to the sender: 'rate' (retry: seconds) | 'nick' | 'empty' | 'rude' (word list, src/protocol.js) |
                                                // 'dupe' (the same post again) | 'queue' (doodles waiting already) | 'invalid'
@@ -72,7 +73,8 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
   get at most about twice the per-minute limit.
 - The same post (text and doodle) again from the same IP within 10 minutes: `error: 'dupe'`.
 - Doodles waiting for approval: at most 3 per IP and 30 in all (`error: 'queue'`): each one is a mail.
-- History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles waiting included).
+- History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles waiting included; on
+  connect you get the approved ones and your own IP's waiting ones).
 - Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare), IP and user
   agent (for the admin only: in the mail and on the review page, never sent to the room; gone with the message), and
   whether it's waiting for approval.
@@ -90,7 +92,8 @@ curl -X DELETE -H "Authorization: Bearer $CHAT_ADMIN_TOKEN" 'https://www.alessio
 
 Message ids are in the socket's frames (devtools, Network, WS, `hello` / `msg`).
 
-**Approval.** A post with a doodle is stored `held` and sent to nobody; its sender gets `held`. The room mails the admin
+**Approval.** A post with a doodle is stored `held` and sent only to its sender's sockets (and in the `hello` of that IP's
+connections), so it looks posted to them and nobody else sees it; deleting it tells nobody. The room mails the admin
 (binding `EMAIL`, Cloudflare Email Sending, enabled on the domain with `npx wrangler email sending enable alessiogiacobbe.dev`;
 vars `CHAT_ADMIN_EMAIL`, `CHAT_FROM` in the site's `wrangler.jsonc`): who (nick, country, IP, user agent), the text, and a
 link to the review page, `GET /api/chat?review=<id>&s=<sig>`, which lists every doodle waiting with Approve / Delete
