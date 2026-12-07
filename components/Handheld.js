@@ -33,6 +33,9 @@ const PEEK = 0.42, GAP = 0.1;       // the colours either side of the open one, 
 // set by index.html) the scene is taller than the window and absolute, and the page is kept scrolled by LIFT (the
 // user can't scroll it: overflow hidden). index.html's script and globals.css have the same 120px
 const LIFT = 120;
+// the canvases' sharpest: 2x (at least 1.5x: smooth edges on 1x screens too), but not over 6 million device pixels each (a big
+// monitor at 2x would be 12 million, on two canvases)
+const sharpest = () => Math.min(2, Math.max(1.5, window.devicePixelRatio), Math.max(1, Math.sqrt(6e6 / (innerWidth * innerHeight))));
 // a game card at the model's scale (33 wide, 35 tall, 3.8 thick, in mm), and Slot-1 in the model's coordinates: the middle
 // of its mouth in the base's back edge; a card goes in along +z, label down, contacts first, and stops with its end
 // SEATED out of it (so it's seen to stop there, not to sink into the console)
@@ -364,8 +367,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             for (const r of [gl, pen]) {
                 r.toneMapping = THREE.NeutralToneMapping;
                 r.autoClear = false;
-                // at least 1.5x, so the edges stay smooth on 1x screens too
-                r.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio)));
+                r.setPixelRatio(sharpest());
             }
             for (const node of [gl.domElement, css.domElement, pen.domElement]) {
                 Object.assign(node.style, { position: 'absolute', inset: '0' });
@@ -373,6 +375,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             }
             css.domElement.style.pointerEvents = 'none';
             pen.domElement.style.pointerEvents = 'none';
+            pen.domElement.style.visibility = 'hidden';   // until something's on it
             gl.domElement.style.touchAction = 'none';   // a drag on the room moves a card, not the page
             const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 
@@ -1087,7 +1090,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             // down; with room to spare (three over 57/s) it steps back up. A step down that doesn't help (the
             // rate is capped, or the time goes elsewhere) is undone and not tried again; one needed soon after a step up
             // makes that level the ceiling
-            const sharp = Math.min(2, Math.max(1.5, window.devicePixelRatio));
+            const sharp = sharpest();
             const levels = [sharp, Math.min(sharp, 1.5), Math.min(sharp, 1.25), 1].filter((r, i, all) => i === 0 || r !== all[i - 1]);
             let level = 0, top = 0, bottom = levels.length - 1, raised = -Infinity, probe = 0, slow = 0, fast = 0, frames = 0, since = 0;
             const setLevel = (n, now) => {
@@ -1123,6 +1126,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const tick = now => {
                 raf = requestAnimationFrame(tick);
                 if (live.current.paused) return;   // covered by the page (/fireworks): nothing to draw
+                // about 60 frames a second at most: on a 120 Hz screen every other refresh (its motion is slow: twice the
+                // frames would only double the work)
+                if (now - last < 10) return;
                 const { open, talking, working } = live.current;
                 const gap = now - last;
                 dt = Math.min(0.05, gap / 1000);
@@ -1504,6 +1510,8 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
 
                 if (ink || inked) pen.clear();
                 if (ink) pen.render(penScene, camera);
+                // empty, it's hidden: the browser would still lay a transparent window-sized layer over the page every frame
+                if (ink !== inked) pen.domElement.style.visibility = ink ? '' : 'hidden';
                 inked = ink;
             };
             raf = requestAnimationFrame(tick);
@@ -1553,7 +1561,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
     // shut, the whole scene is the button that opens it. Over it, the consoles' names (placed by the tick, browsing only)
     return (
         <>
-            <div ref={mount} inert={paused} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
+            <div ref={mount} inert={paused} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'} ${paused ? 'invisible' : ''}`} />
             <div ref={labels} aria-hidden="true" className="scene pointer-events-none fixed inset-0 z-10 overflow-hidden">
                 {shellNames?.map((name, i) => (
                     <span key={i} style={{ opacity: 0 }} className="pixel absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-[13px] text-[#3a4048] shadow-md transition-colors duration-200 [&.is-centred]:border-transparent [&.is-centred]:bg-[var(--ds-ink)] [&.is-centred]:text-white">

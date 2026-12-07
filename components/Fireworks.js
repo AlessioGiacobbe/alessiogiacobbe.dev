@@ -110,7 +110,9 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 Object.assign(node.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' });
                 el.appendChild(node);
             }
-            Object.assign(night.style, { right: '0', bottom: '0', mixBlendMode: 'multiply', opacity: '0' });
+            // (the night and the front canvas start hidden: a blending layer and a window-sized one, for nothing yet)
+            Object.assign(night.style, { right: '0', bottom: '0', mixBlendMode: 'multiply', opacity: '0', visibility: 'hidden' });
+            front.domElement.style.visibility = 'hidden';
             // the table's blur is eased in the tick (a CSS transition on a canvas drawn every frame flickers as it ends)
             const table = renderer.domElement.style;
             table.willChange = 'filter';
@@ -377,6 +379,7 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
             const spring = (x, v, goal, k, c, dt) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
             const tick = now => {
                 raf = requestAnimationFrame(tick);
+                if (now - last < 10) return;   // about 60 frames a second at most (every other refresh at 120 Hz), as Handheld
                 const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), time = (clock = now / 1000);
                 last = now;
                 const { open } = live.current;
@@ -589,6 +592,7 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                     const L = sky.light, rgb = [L.r, L.g, L.b].map(v => 1 - Math.exp(-0.7 * v));
                     const tone = f => rgb.map((v, j) => Math.round(255 * Math.min(1, NIGHT[j] + f * v))).join(' ');
                     night.style.opacity = dark ? dark.toFixed(3) : '0';
+                    night.style.visibility = dark ? '' : 'hidden';
                     night.style.background = `radial-gradient(circle at ${W / 2 + L.x}px ${innerHeight / 2 - L.y - layerTop}px, rgb(${tone(0.32)}), rgb(${tone(0.1)}) 75%)`;
                     const glow = (rgb[0] + rgb[1] + rgb[2]) / 3, f = 1 - dark + dark * (0.2 + 0.8 * glow);
                     topLights.lamp.intensity = 1.5 * f;
@@ -616,6 +620,8 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 const ink = held || gone.length || dark > 0 || sky.busy() || (pile.length && home === top);
                 if (ink) front.render(top, camera);
                 else if (inked) front.clear();
+                // empty, it's hidden: the browser would still lay it over the page every frame
+                if (ink !== inked) front.domElement.style.visibility = ink ? '' : 'hidden';
                 inked = ink;
             };
             wake.current = () => {
