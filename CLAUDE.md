@@ -119,6 +119,14 @@ The top canvas is drawn only while a card is on it (`inked`); otherwise it's cle
 The cards' shaders and textures are prepared on both canvases right after the first frame (`compileAsync`, `initTexture`), so the work view doesn't stall.
 Quality adapts (`govern` in the tick): under 50 fps it steps down the pixel ratio; it steps back up with room to spare,
 and undoes a step that didn't help (a capped rate).
+Load, kept low (it runs all the time): both scenes draw about 60 frames a second at most (a tick sooner than 10 ms after the
+last returns: on a 120 Hz screen every other refresh), and 30 at rest (`still`: no pointer, wheel or key for 3 s, no prop
+change, nothing on its way: entrance, card swap, drag, talking head, the move to /fireworks; the adaptive quality doesn't
+count those frames); a canvas is drawn at no more than about 6 million device pixels
+(`sharpest()`, Fireworks' `PIXELS`); layers with nothing to show are hidden (the top canvas when nothing's on it, the
+fireworks' front canvas and night outside use, the whole console while the fireworks cover it), and the room's CSS grid is
+hidden under an opaque room (`covered` on <html>). No blend modes over the page (the grain is dark and light specks laid on
+plainly): one has the browser copy the whole page under it every frame.
 The DOM can't be occluded by WebGL, so the screens fade out (and go `inert`) before the lid moves.
 Until the scene draws its first frame (`onReady`), the page shows a "Powering on" chip (`loading`).
 Without WebGL (`onFail`) the two screens stay in the page, stacked flat.

@@ -137,6 +137,9 @@ export default function Home({ path }) {
     if (view !== 'menu') title.current = t(`tabs.${view}`);
     useEffect(() => setTease(0), [topic]);
     useEffect(() => { if (fwShown) setTease(0); }, [fwShown]);   // out of sight, the box goes back to the view's lines
+    // the room's grid (globals.css body::before) is under something opaque: the scene's room, or the fireworks' table
+    const covered = (ready && !noGL && backdrop !== 'room') || fwShown;
+    useEffect(() => { document.documentElement.classList.toggle('covered', covered); }, [covered]);
     const teases = t('taps', {}, { returnObjects: true });
     const teased = tease && typeof teases === 'object' ? teases[tease] : null;
     const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title), t('present'))), [t]);

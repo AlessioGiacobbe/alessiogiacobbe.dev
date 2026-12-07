@@ -110,7 +110,9 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 Object.assign(node.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' });
                 el.appendChild(node);
             }
-            Object.assign(night.style, { right: '0', bottom: '0', mixBlendMode: 'multiply', opacity: '0' });
+            // (the night and the front canvas start hidden: a blending layer and a window-sized one, for nothing yet)
+            Object.assign(night.style, { right: '0', bottom: '0', mixBlendMode: 'multiply', opacity: '0', visibility: 'hidden' });
+            front.domElement.style.visibility = 'hidden';
             // the table's blur is eased in the tick (a CSS transition on a canvas drawn every frame flickers as it ends)
             const table = renderer.domElement.style;
             table.willChange = 'filter';
@@ -372,11 +374,20 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
             el.addEventListener('pointerleave', onLeave);
             el.addEventListener('wheel', onWheel, { passive: false });
             window.addEventListener('keydown', onKey);
+            // at rest (nothing pressed, moved or turned for 3 s, nothing on its way) it draws 30 frames a second, as Handheld
+            let stirred = performance.now();
+            const stir = () => { stirred = performance.now(); };
+            for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(type, stir, { passive: true });
 
             let raf = 0, running = false, last = 0, shown = null, arrived = false, creamAt = -1;
             const spring = (x, v, goal, k, c, dt) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
             const tick = now => {
                 raf = requestAnimationFrame(tick);
+                // about 60 frames a second at most (every other refresh at 120 Hz), 30 at rest, as Handheld
+                const m = glide.at(now), still = now - stirred > 3000 && !held && !showing && !gone.length && !drag
+                    && Math.abs(vel.x) + Math.abs(vel.y) < 5 && Math.abs(pend.x) + Math.abs(pend.y) < 1 && (m === 0 || m === 1)
+                    && (dark === 0 || dark === 1) && (blurred === 0 || blurred === 1);
+                if (now - last < (still ? 28 : 10)) return;
                 const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), time = (clock = now / 1000);
                 last = now;
                 const { open } = live.current;
@@ -589,6 +600,7 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                     const L = sky.light, rgb = [L.r, L.g, L.b].map(v => 1 - Math.exp(-0.7 * v));
                     const tone = f => rgb.map((v, j) => Math.round(255 * Math.min(1, NIGHT[j] + f * v))).join(' ');
                     night.style.opacity = dark ? dark.toFixed(3) : '0';
+                    night.style.visibility = dark ? '' : 'hidden';
                     night.style.background = `radial-gradient(circle at ${W / 2 + L.x}px ${innerHeight / 2 - L.y - layerTop}px, rgb(${tone(0.32)}), rgb(${tone(0.1)}) 75%)`;
                     const glow = (rgb[0] + rgb[1] + rgb[2]) / 3, f = 1 - dark + dark * (0.2 + 0.8 * glow);
                     topLights.lamp.intensity = 1.5 * f;
@@ -616,6 +628,8 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 const ink = held || gone.length || dark > 0 || sky.busy() || (pile.length && home === top);
                 if (ink) front.render(top, camera);
                 else if (inked) front.clear();
+                // empty, it's hidden: the browser would still lay it over the page every frame
+                if (ink !== inked) front.domElement.style.visibility = ink ? '' : 'hidden';
                 inked = ink;
             };
             wake.current = () => {
@@ -629,6 +643,7 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 observer.disconnect();
                 removeEventListener('scroll', resize);
                 window.removeEventListener('keydown', onKey);
+                for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.removeEventListener(type, stir);
                 for (const pack of packs) { pack.geometry.dispose(); pack.texture.dispose(); }
                 for (const item of [...items.values(), ...spare]) { item.mesh.material.dispose(); item.shadow.material.dispose(); }
                 for (const mesh of [held?.mesh, ...[...pile, ...gone].flatMap(entry => [entry.mesh, entry.shadow])]) mesh?.material.dispose();
