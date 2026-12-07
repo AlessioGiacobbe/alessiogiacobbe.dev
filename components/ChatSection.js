@@ -133,11 +133,26 @@ export default function ChatSection({ t, nick, top, url }) {
             .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode('review:0')))
             .then(sig => setReview(`${api}?review=0&s=${[...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)}`), () => {});
     }, [api]);
-    // the room tells everyone, this list included; a refused token is forgotten
+    // a message leaves the way one comes, backwards: it sinks and fades as its room closes and the ones above settle down
+    // (a deleted message, from the room or from this page's own delete), then it's out of the list
+    const going = useRef(new Set());
+    const vanish = id => {
+        if (going.current.has(id)) return;
+        const el = list.current?.querySelector(`[data-id="${id}"]`), out = () => setMessages(l => l.filter(x => x.id !== id));
+        if (!el?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return out();
+        going.current.add(id);
+        const gap = parseFloat(getComputedStyle(list.current).rowGap) || 0;
+        const a = el.animate([{ height: `${el.offsetHeight}px`, marginBottom: '0px', opacity: 1, transform: 'none' }, { height: '0px', marginBottom: `-${gap}px`, opacity: 0, transform: 'translateY(24px)' }],
+            { duration: 220, easing: EASE, fill: 'forwards' });
+        a.onfinish = () => { going.current.delete(id); out(); };
+    };
+    // the room tells everyone, this list included: except about a doodle it had kept back (its sender keeps seeing it), so this
+    // list drops it itself once the room has. A refused token is forgotten
     const remove = async id => {
         const res = await fetch(`${api}?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin}` } }).catch(() => null);
         if (res?.status === 401) { setAdmin(null); try { localStorage.removeItem('ds-chat-admin'); } catch {} }
-        if (!res?.ok) setNotice(t('chat.error_admin'));
+        if (!res?.ok) return setNotice(t('chat.error_admin'));
+        vanish(id);
     };
 
     const wipe = () => {
@@ -195,7 +210,7 @@ export default function ChatSection({ t, nick, top, url }) {
             // (a doodle of yours comes again once approved: it's already there)
             setMessages(list => (list.some(x => x.id === message.id) ? list : [...list, message].slice(-HISTORY)));
         }
-        if (m.type === 'delete') setMessages(list => list.filter(x => x.id !== m.id));
+        if (m.type === 'delete') vanish(m.id);
         if (m.type === 'clear') setMessages([]);
         if (m.type === 'error') {
             if (m.ref === pending.current?.ref) { pending.current = null; setBusy(false); }
@@ -309,7 +324,7 @@ export default function ChatSection({ t, nick, top, url }) {
                 {messages.map(m => {
                     const h = hue(m.nick);
                     return (
-                        <li key={m.id} className={`ds-ruled overflow-hidden rounded-[4px] border [--rule:18px] ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : 'border-[#9ea3aa]'}`}>
+                        <li key={m.id} data-id={m.id} className={`ds-ruled overflow-hidden rounded-[4px] border [--rule:18px] ${mine.current.has(m.id) ? 'border-[var(--ds-accent)]' : 'border-[#9ea3aa]'}`}>
                             <p className="min-h-[18px] text-[12px] font-semibold leading-[18px] [overflow-wrap:anywhere]">
                                 <span className="float-left mr-1.5 flex h-[17px] items-center gap-1 rounded-br-[6px] border-b border-r px-1" style={{ background: `hsl(${h} 70% 94%)`, borderColor: `hsl(${h} 35% 70%)` }}>
                                     <From cc={m.cc} lang={lang} t={t} />
