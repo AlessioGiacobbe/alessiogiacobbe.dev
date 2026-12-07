@@ -199,7 +199,7 @@ export default function ChatSection({ t, nick, top, url }) {
         if (m.type === 'clear') setMessages([]);
         if (m.type === 'error') {
             if (m.ref === pending.current?.ref) { pending.current = null; setBusy(false); }
-            setNotice(t(`chat.error_${['rate', 'nick', 'empty', 'rude', 'dupe', 'queue'].includes(m.code) ? m.code : 'invalid'}`, { s: m.retry }));
+            setNotice(t(`chat.error_${['rate', 'nick', 'empty', 'rude', 'dupe'].includes(m.code) ? m.code : 'invalid'}`, { s: m.retry }));
         }
         if (m.type === 'offline') { pending.current = null; setBusy(false); }
     });

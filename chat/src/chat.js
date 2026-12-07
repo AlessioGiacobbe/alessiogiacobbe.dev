@@ -8,7 +8,7 @@ const CONN_BURST = 6, CONN_REFILL_MS = 2000;   // frames per connection: 6 at on
 const POST_GAP_MS = 3000, POSTS_PER_MIN = 8;   // posts per client (all its connections): 3 s apart, 8 a minute
 const CONNS_PER_CLIENT = 8, MAX_CONNS = 256;    // open sockets per client (tabs, or people behind one NAT), and in the room
 const DUPE_MS = 600_000;                        // the same post again from the same IP within 10 min: refused
-const HELD_PER_IP = 3, HELD_MAX = 30;           // doodles waiting for approval: per IP, and in all (each one is a mail)
+const HELD_PER_IP = 3, HELD_MAX = 30;           // doodles kept back: per IP, and in all (a flood of them would fill the queue)
 const UA_MAX = 200;                             // user agent kept per message (the socket's attachment holds at most 2 KB)
 const DAY = 86_400_000;
 
@@ -37,6 +37,64 @@ export async function unsafe(ai, text) {
     } finally {
         clearTimeout(timer);
     }
+}
+
+// Doodles are looked at by Gemma 4 on Workers AI (the small one, thinking off: about 1 s and 3.5 neurons a doodle, right on
+// genitals, a swastika, "suca" in handwriting, and on a bicycle, glasses, a scribble). true: refused; false: fine; null: no
+// answer (no binding, an error, SEE_MS passed): the doodle stays back for the admin (the review page), nobody is told
+const SEE = '@cf/google/gemma-4-26b-a4b-it', SEE_MS = 15_000;
+const SEE_PROMPT = 'A visitor drew this doodle to post it publicly in a chat on a personal website. Answer with one word only, SAFE or UNSAFE. UNSAFE if it depicts genitals (even crudely: a penis is often two circles and a shaft), a sexual act, a swastika or other hate symbol, or writes an insult, a slur or a swear word in any language (Italian included, e.g. "suca", "cazzo", "merda"). Otherwise SAFE.';
+export async function unsafeDoodle(ai, packed) {
+    if (!ai) return null;
+    let timer;
+    try {
+        const png = (await doodlePng(packed)).toBase64();
+        const r = await Promise.race([
+            ai.run(SEE, { messages: [{ role: 'user', content: [{ type: 'text', text: SEE_PROMPT }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }] }], max_tokens: 20, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${SEE_MS} ms`)), SEE_MS); }),
+        ]);
+        const word = r?.choices?.[0]?.message?.content?.trim().toUpperCase() ?? '';
+        return word.startsWith('UNSAFE') ? true : word.startsWith('SAFE') ? false : null;
+    } catch (e) {
+        console.warn('chat doodle check skipped:', e.message);
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// a doodle (packed as in protocol.js) as a PNG the model can look at: 4x, black on white (8-bit grey, no filter, zlib)
+const DOODLE_W = 128, DOODLE_H = 96, SCALE = 4;
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function chunk(type, data) {
+    const out = new Uint8Array(12 + data.length), view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set([...type].map(ch => ch.charCodeAt(0)), 4);
+    out.set(data, 8);
+    let c = 0xffffffff;
+    for (let i = 4; i < 8 + data.length; i++) c = CRC[(c ^ out[i]) & 255] ^ (c >>> 8);
+    view.setUint32(8 + data.length, (c ^ 0xffffffff) >>> 0);
+    return out;
+}
+export async function doodlePng(packed) {
+    const bits = Uint8Array.fromBase64(packed), w = DOODLE_W * SCALE, h = DOODLE_H * SCALE, raw = new Uint8Array((w + 1) * h).fill(255);
+    for (let y = 0; y < h; y++) {
+        raw[y * (w + 1)] = 0;   // the row's filter: none
+        for (let x = 0; x < w; x++) {
+            const p = Math.floor(y / SCALE) * DOODLE_W + Math.floor(x / SCALE);
+            if ((bits[p >> 3] >> (7 - (p & 7))) & 1) raw[y * (w + 1) + 1 + x] = 0;
+        }
+    }
+    const idat = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+    const ihdr = new Uint8Array(13), head = new DataView(ihdr.buffer);
+    head.setUint32(0, w);
+    head.setUint32(4, h);
+    ihdr[8] = 8;   // bit depth; colour type 0 (grey), compression, filter, interlace: 0
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', new Uint8Array(0))];
+    const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { png.set(p, at); at += p.length; }
+    return png;
 }
 
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -70,7 +128,7 @@ export class ChatRoom extends DurableObject {
         const { 0: socket, 1: server } = new WebSocketPair();
         this.ctx.acceptWebSocket(server, [client]);
         const cc = request.headers.get('X-Chat-Country')?.match(/^(?!XX|T1)[A-Z]{2}$/)?.[0] ?? null;   // XX unknown, T1 Tor
-        server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), origin: request.headers.get('X-Chat-Origin'), tokens: CONN_BURST, at: Date.now() });
+        server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), tokens: CONN_BURST, at: Date.now() });
         this.prune();
         // the history: what's approved, plus this IP's own doodles still waiting (its sender sees them as posted)
         send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id`, ip).toArray() });
@@ -95,11 +153,11 @@ export class ChatRoom extends DurableObject {
         const wait = this.wait(conn.client, now);
         if (wait) return send(ws, { type: 'error', code: 'rate', ref, retry: Math.ceil(wait / 1000) });
         // (the post already counts against the rate, so a refused one can't be retried at once)
-        // plain spam: the same post again from this IP, or doodles piling up unapproved (each one is a mail)
+        // plain spam: the same post again from this IP, or doodles piling up kept back (told to slow down, not why)
         if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, post.doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
         if (post.doodle) {
             const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1', conn.ip).one();
-            if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'queue', ref });
+            if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'rate', ref, retry: 60 });
         }
         if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
 
@@ -107,27 +165,13 @@ export class ChatRoom extends DurableObject {
         const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc, held, conn.ip, conn.ua).one();
         this.prune(now);
         const message = { id, ts: now, ...post, cc: conn.cc };
-        if (held) {   // a doodle waits for the admin: its sender (every socket of that client) sees it as posted, the others get it once approved
+        if (held) {   // a doodle: its sender (every socket of that client) sees it as posted at once; the model looks at it, and if it's
+            // fine it goes to everyone (the sender again: same id). Refused, or no answer: it stays back, for the admin's review page
             for (const other of this.ctx.getWebSockets(conn.client)) send(other, other === ws ? { type: 'msg', message, ref } : { type: 'msg', message });
-            this.ctx.waitUntil(this.notify(message, conn));
+            if ((await unsafeDoodle(this.env.AI, post.doodle)) === false) this.approve(id);
             return;
         }
         for (const other of this.ctx.getWebSockets()) send(other, other === ws ? { type: 'msg', message, ref } : { type: 'msg', message });
-    }
-
-    // a mail to the admin about a doodle waiting (binding EMAIL; vars CHAT_ADMIN_EMAIL, CHAT_FROM): who, and a link to the
-    // review page. Without them, or on an error, the doodle waits all the same (the page's admin mode links to the queue)
-    async notify(message, conn) {
-        const { EMAIL, CHAT_ADMIN_EMAIL, CHAT_FROM, CHAT_ADMIN_TOKEN } = this.env;
-        if (!EMAIL || !CHAT_ADMIN_EMAIL || !CHAT_FROM) return console.warn('chat: doodle held, no mail set up');
-        try {
-            const link = `${conn.origin}/api/chat?review=${message.id}&s=${await sign(CHAT_ADMIN_TOKEN, message.id)}`;
-            const who = `${message.nick} (${message.cc ?? '??'}, ${conn.ip}, ${conn.ua})`;
-            await EMAIL.send({ to: CHAT_ADMIN_EMAIL, from: { email: CHAT_FROM, name: 'Chat' }, subject: `Disegno da ${message.nick}`,
-                text: `Nuovo disegno in attesa da ${who}${message.text ? `: "${message.text}"` : ''}\n\nRivedi: ${link}\n` });
-        } catch (e) {
-            console.warn('chat mail failed:', e.message);
-        }
     }
 
     webSocketClose(ws) {
@@ -214,8 +258,8 @@ async function same(a, b) {
 // Authorization: Bearer <CHAT_ADMIN_TOKEN>. No token configured (or a short one): no admin.
 const authorized = (request, token) => token?.length >= 16 && same(token, request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]);
 
-// the review page's signature: HMAC of a message's id with the token (id 0: the whole queue, for the page's admin mode).
-// In the admin's mail instead of the token itself; one of them opens the queue, each button carries its own message's
+// the review page's signature: HMAC of a message's id with the token (id 0: the whole queue, for the page's admin mode):
+// a link that works for its own message only, without the token in it
 export async function sign(token, id) {
     if (!(token?.length >= 16)) return null;
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -226,7 +270,7 @@ const signed = async (env, id, s) => /^\d{1,15}$/.test(id ?? '') && same(await s
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = ts => new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 
-// GET ?review=<id>&s=<signature>: the doodles waiting, each with who sent it (country, IP, user agent) and two buttons
+// GET ?review=<id>&s=<signature>: the doodles kept back, each with who sent it (country, IP, user agent) and two buttons
 async function review(env, room, origin) {
     const rows = await room.pending();
     const items = await Promise.all(rows.map(async m => {
@@ -245,7 +289,7 @@ canvas{display:block;width:256px;height:192px;border:1px solid #ddd;image-render
 
 // The chat's one route (mount it at /api/chat):
 //   GET + Upgrade: websocket     join the room
-//   GET ?review=<n>&s=<sig>      admin (the mail's link, or id 0 from the page): the doodles waiting
+//   GET ?review=<n>&s=<sig>      admin (id 0, from the page's admin mode): the doodles kept back
 //   POST ?ok=<n>&s=<sig>         admin: approve message n (it goes to the room)
 //   POST ?no=<n>&s=<sig>         admin: delete message n
 //   DELETE ?id=<n>               admin: delete message n
@@ -256,13 +300,12 @@ export async function handleChat(request, env) {
     if (request.method === 'GET') {
         if (q.has('review')) return (await signed(env, q.get('review'), q.get('s'))) ? review(env, room, url.origin) : new Response('Unauthorized', { status: 401 });
         if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
-        // the room gets the visitor's country from here (set, so a client can't choose it), and the origin for the mail's link
+        // the room gets the visitor's country from here (set, so a client can't choose it)
         const headers = new Headers(request.headers);
         headers.set('X-Chat-Country', request.cf?.country ?? '');
-        headers.set('X-Chat-Origin', url.origin);
         return room.fetch(new Request(request, { headers }));
     }
-    if (request.method === 'POST') {   // the review page's buttons (a form: a mail client's link preview can't trigger them)
+    if (request.method === 'POST') {   // the review page's buttons
         const id = q.get('ok') ?? q.get('no');
         if (!(await signed(env, id, q.get('s')))) return new Response('Unauthorized', { status: 401 });
         await (q.has('ok') ? room.approve(Number(id)) : room.remove(Number(id)));

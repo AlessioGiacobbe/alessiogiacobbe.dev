@@ -21,8 +21,6 @@
     "noo_descr": "Suite TypeScript di servizi digitali essenziali a sovranità europea, privacy-focused e GDPR-native",
     "typephp": "TypePHP",
     "typephp_descr": "Compilatore AOT self-hosting che compila PHP in codice macchina nativo via C++, fino a ~8× più veloce del PHP standard",
-    "squeeze": "Squeeze",
-    "squeeze_descr": "Gioco per Playdate sulla gestione di una bancarella di limonata, ispirato a Lemonade Tycoon.",
     "gravity_swinger": "Gravity Swinger",
     "gravity_swinger_descr": "Puzzle d'azione per Playdate, col crank ruoti i pianeti e sfrutti la loro gravità per riportare a casa una navicella spaziale.",
     "contacts_get_in_touch": "Contatti",
@@ -191,7 +189,6 @@
         "remove": "Elimina questo messaggio",
         "review": "Disegni in attesa di approvazione",
         "error_dupe": "L'hai già mandato",
-        "error_queue": "Aspetta che i tuoi disegni vengano approvati",
         "nowhere": "Da qualche parte"
     }
 }

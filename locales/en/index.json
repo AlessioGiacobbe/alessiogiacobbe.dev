@@ -21,8 +21,6 @@
     "noo_descr": "TypeScript suite of essential digital services under European sovereignty, privacy-focused and GDPR-native",
     "typephp": "TypePHP",
     "typephp_descr": "Self-hosting AOT compiler that compiles PHP to native machine code via C++, up to ~8× faster than standard PHP",
-    "squeeze": "Squeeze",
-    "squeeze_descr": "A Playdate game about running a lemonade stand, inspired by Lemonade Tycoon.",
     "gravity_swinger": "Gravity Swinger",
     "gravity_swinger_descr": "An action puzzle for Playdate: turn the planets with the crank and use their gravity to bring a spaceship home.",
     "contacts_get_in_touch": "Contact",
@@ -191,7 +189,6 @@
         "remove": "Delete this message",
         "review": "Doodles waiting for approval",
         "error_dupe": "You've already sent that",
-        "error_queue": "Wait for your doodles to be approved first",
         "nowhere": "Somewhere"
     }
 }
