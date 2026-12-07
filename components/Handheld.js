@@ -640,9 +640,20 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             });
             const [bottomScreen, topScreen] = screens;
 
-            // top screen: the head at 256x192, nearest-filtered, under the bubble
-            const rt = new THREE.WebGLRenderTarget(256, 192, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+            // top screen: the head at 256x192, under the bubble. Its pixels stay sharp but each one's edge is blended over one
+            // screen pixel ("sharp bilinear"): sampled nearest, the grid's rows and lines a texel wide came and went as the
+            // console floats, and flickered with it turned sideways (its scale uneven across the screen)
+            const rt = new THREE.WebGLRenderTarget(256, 192, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
             const topGlass = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: rt.texture, color: 0x000000, toneMapped: false }));
+            topGlass.material.onBeforeCompile = shader => {
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, sharp( vMapUv ) )'))
+                    .replace('void main() {', `vec2 sharp(vec2 uv) {
+                        vec2 size = vec2(256.0, 192.0), px = uv * size, seam = floor(px + 0.5);
+                        return (seam + clamp((px - seam) / fwidth(px), -0.5, 0.5)) / size;
+                    }
+                    void main() {`);
+            };
             topGlass.position.z = -0.001;
             topScreen.anchor.add(topGlass);
             const topScene = new THREE.Scene();
