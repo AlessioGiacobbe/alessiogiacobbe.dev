@@ -86,7 +86,9 @@ without one), a round badge with the years in the job's `color` ("present" / "og
 shuts the lid, tips the console's back edge towards the card, pops the old card out, slides the new one into Slot-1 (`SLOT`, the mouth of a recess in the base's back edge), sits up, opens.
 The card stops with its end just out of the slot (`SEATED`) and stays drawn there (at the device's size, in the carousel too), so it's seen to stop.
 On its way to the slot a card turns over on its long side (label down, contacts first, as in a real DS Lite), and back when it comes out.
-The work view then shows that job; `Eject` empties the slot. Cards and their shadows are drawn on the device canvas (`cardScene`, after the
+The work view then shows that job; `Eject` empties the slot. Each console colour has its own card in it (the page's `slots`, by
+colour, for the session): picking another colour, its own card is already in (`wear` swaps it with no animation, the consoles only
+trade places while shut), and the consoles in the row and at the edges show theirs in their slots (copies of the job's card). Cards and their shadows are drawn on the device canvas (`cardScene`, after the
 consoles) and move to the top canvas (`penScene`), above the DOM screens, only while over a screen that shows; that canvas
 also draws the device as depth only (`ghost`), so a card can go behind it or into the slot. A pointerdown on a card is taken in the capture phase (and its click swallowed).
 

@@ -112,9 +112,13 @@ export default function Home({ path }) {
     useEffect(() => { if (noGL) document.documentElement.classList.remove('edge'); }, [noGL]);
     const [ready, setReady] = useState(false);          // the 3D scene is loaded and drawing
     const [theme, setTheme] = useState(DEFAULT_THEME);
+    // the job whose card is in each console, by colour (each has its own): another colour picked, its own card is in it
+    const [slots, setSlots] = useState({});
     const [shell, setShell] = useState(DEFAULT_SHELL);
+    const card = slots[shell] ?? -1;
+    const setCard = useCallback(i => setSlots(all => ({ ...all, [shell]: i })), [shell]);
+    const shellSlots = useMemo(() => SHELL_NAMES.map(name => slots[name] ?? -1), [slots]);
     const [backdrop, setBackdrop] = useState(DEFAULT_BACKDROP);
-    const [card, setCard] = useState(-1);   // the job whose card is in the console
     const [browsing, setBrowsing] = useState(false);   // picking a console in the carousel (themes view)
     const [centre, setCentre] = useState(0);           // the console in the carousel's middle
     const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
@@ -146,7 +150,7 @@ export default function Home({ path }) {
     const shellNames = useMemo(() => SHELL_NAMES.map(name => t(`colors.${name}`)), [t]);
     const go = useCallback(key => { press('btn_a'); setView(key); }, []);
     // a card goes in (dropped on the console, or tapped in the list): its story opens on the screens
-    const insert = useCallback(i => { press('btn_a'); setCard(i); setView('work'); setOpen(true); }, []);
+    const insert = useCallback(i => { press('btn_a'); setCard(i); setView('work'); setOpen(true); }, [setCard]);
     const back = useCallback(() => { press('btn_b'); setView('menu'); }, []);
     // the switch slides first, then the console goes off (or on)
     const toggle = useCallback(() => { press('power'); setTimeout(() => setOpen(o => !o), 160); }, []);
@@ -300,7 +304,7 @@ export default function Home({ path }) {
             <h1 className="visually-hidden">Alessio Giacobbe</h1>
 
             {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
-                cards={cards} card={card} backdrop={backdrop} paused={fwShown}
+                cards={cards} card={card} slots={shellSlots} backdrop={backdrop} paused={fwShown}
                 onToggle={toggle} onButton={pressed} onPickShell={pickShell} onBrowse={browseShells}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
