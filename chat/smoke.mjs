@@ -3,7 +3,7 @@
 // without the token.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DOODLE_W, DOODLE_H, MAX_FRAME, MAX_TEXT, packDoodle, unpackDoodle } from './src/protocol.js';
+import { MAX_FRAME, MAX_TEXT, encodePoints } from './src/protocol.js';
 
 const URL_ = process.env.CHAT_URL ?? 'http://localhost:8788/api/chat';
 const TOKEN = readFileSync(new URL('.dev.vars', import.meta.url), 'utf8').match(/^CHAT_ADMIN_TOKEN=(.+)$/m)[1].trim();
@@ -67,7 +67,7 @@ b.post({ text: 'x'.repeat(MAX_TEXT + 1) });
 assert.equal((await b.next('error')).code, 'invalid');
 b.post({ text: 'hi', nick: '<>' });
 assert.equal((await b.next('error')).code, 'nick');
-b.post({ text: ' ', doodle: packDoodle(new Uint8Array(DOODLE_W * DOODLE_H)) });
+b.post({ text: ' ', doodle: [{ t: 'e', s: 4, c: 'i', p: encodePoints([[10, 20]]) }] });
 assert.equal((await b.next('error')).code, 'empty');
 step('too long / bad nick / empty: rejected with a reason');
 
@@ -79,8 +79,8 @@ assert.equal((await a.next('error')).code, 'dupe'); step('the same post again wi
 // a doodle waits for the admin: its sender sees it as posted (A too: same IP), the review page (signed) lists it; approved,
 // it goes to everyone, without the sender's IP or user agent
 await sleep(3100);
-const bits = new Uint8Array(DOODLE_W * DOODLE_H).map((_, i) => (i % 7 === 0 ? 1 : 0));
-b.post({ doodle: packDoodle(bits), ref: 'b2' });
+const doodle = [{ t: 'p', s: 2, c: 'r', p: encodePoints([[10, 20], [100, 80], [60, 90]]) }, { t: 'e', s: 4, c: 'i', p: encodePoints([[60, 90]]) }];
+b.post({ doodle, ref: 'b2' });
 const held = await b.next('msg');
 assert.equal(held.ref, 'b2');
 assert.equal((await a.next('msg')).message.id, held.message.id); step('doodle: held, shown to its sender (and that IP) as posted');
@@ -91,7 +91,7 @@ const sig = async id => {
 assert.equal((await fetch(`${URL_}?review=0&s=${'0'.repeat(32)}`)).status, 401); step('review page with a wrong signature: 401');
 const page = await (await fetch(`${URL_}?review=0&s=${await sig(0)}`)).text();
 const heldId = Number(page.match(/\?ok=(\d+)&/)[1]);
-assert.ok(page.includes(packDoodle(bits)) && page.includes(' · node</small>') && page.includes('hello from A')); step('review page: the doodle waits there, with the user agent, and the posted message too');
+assert.ok(page.includes('data:image/png;base64,') && page.includes(' · node</small>') && page.includes('hello from A')); step('review page: the doodle waits there, with the user agent, and the posted message too');
 assert.equal((await fetch(`${URL_}?ok=${heldId}&s=${await sig(0)}`, { method: 'POST', redirect: 'manual' })).status, 401); step("approve with another id's signature: 401");
 assert.equal((await fetch(`${URL_}?ok=${heldId}&s=${await sig(heldId)}`, { method: 'POST', redirect: 'manual' })).status, 303);
 const drawn = await a.next('msg');
@@ -99,7 +99,7 @@ await b.next('msg');
 assert.equal(drawn.message.id, heldId);
 assert.equal(heldId, held.message.id);
 assert.ok(!('ip' in drawn.message) && !('ua' in drawn.message) && !('held' in drawn.message));
-assert.deepEqual(unpackDoodle(drawn.message.doodle), bits); step('approved: broadcast and decoded, nothing private in it');
+assert.deepEqual(drawn.message.doodle, doodle); step('approved: broadcast with its strokes, nothing private in it');
 
 // a third client gets both, oldest first
 const c = join();

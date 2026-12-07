@@ -187,6 +187,7 @@
         "error_invalid": "That message wasn't accepted",
         "error_admin": "Not deleted: admin token refused",
         "remove": "Delete this message",
+        "rainbow": "Rainbow pen (tap again for ink)",
         "review": "Doodles waiting for approval",
         "error_dupe": "You've already sent that",
         "nowhere": "Somewhere"

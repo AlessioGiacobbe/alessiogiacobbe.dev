@@ -1,6 +1,6 @@
 # Doodle chat
 
-One shared room where visitors post a short line of text and/or a small 1-bit doodle. A Cloudflare Durable Object
+One shared room where visitors post a short line of text and/or a small doodle (its strokes, ink or rainbow). A Cloudflare Durable Object
 keeps the history (SQLite storage) and the sockets (WebSocket Hibernation API); `components/ChatSection.js` is the
 view for the bottom screen. A doodle is looked at by a vision model before the others see it; its sender sees it as posted
 all along, and a refused one stays that way (a review page for the admin).
@@ -33,7 +33,7 @@ and gets `pong`, answered by the runtime without waking the room.
 Client to room, the only message:
 
 ```js
-{ type: 'post', ref: 'lq3k9x', nick: 'Comet42', text: 'hi', doodle: null | '<2048 base64 chars>' }
+{ type: 'post', ref: 'lq3k9x', nick: 'Comet42', text: 'hi', doodle: null | [stroke, ...] }
 ```
 
 Room to client:
@@ -51,20 +51,24 @@ Room to client:
 // (Cloudflare's, from the IP, added by handleChat), or null
 ```
 
-A doodle is a 128x96 1-bit bitmap: rows top to bottom, 8 pixels per byte, leftmost pixel in the high bit, base64
-without padding (1536 bytes, exactly 2048 characters). A blank one counts as no doodle.
+A doodle is the strokes that drew it, in order, on a 128x96 sheet: `{t, s, c, p}`, `t` 'p' pen | 'e' eraser, `s` the nib (1 2
+for the pen, 4 8 for the eraser, in pixels), `c` 'i' ink | 'r' rainbow (pen only), `p` the points, three base64 characters
+each (x 0-127 and y 0-95 in 14 bits). `trace` in `src/protocol.js` draws it, the same on the page and in the room (a nib
+stamped along the lines between the points, nothing on the first 12 rows, the hue turning along a rainbow stroke); the page
+replays a newly arrived one stroke by stroke. At most 256 strokes and 4000 points. One that leaves nothing drawn counts as
+no doodle.
 
 ## Limits
 
 All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page only mirrors them.
 
-- Frame: text only, at most 4096 characters, valid JSON, `type: 'post'`. Anything else closes the socket
+- Frame: text only, at most 24576 characters, valid JSON, `type: 'post'`. Anything else closes the socket
   (4000 malformed, 4009 binary/oversized).
 - Text: one line, at most 120 UTF-16 units after cleaning (whitespace runs collapsed; control and format characters
   removed, e.g. bidi overrides and zero-width spaces, but not the emoji joiner; at most 2 combining marks in a row).
 - Nickname: 2-16 characters of `A-Z a-z 0-9`, Latin-1 accented letters, space, `_ . -` (others dropped; no
   look-alike scripts).
-- Doodle: exactly the format above. A post needs text or a doodle.
+- Doodle: exactly the format above (`parseDoodle`). A post needs text or a doodle.
 - Per connection: 6 frames at once, then 1 every 2 s; past that the socket is closed (4008).
 - Per client (all its sockets): a post at least 3 s after the previous one, at most 8 a minute (`error: 'rate'`),
   at most 8 open sockets (the 9th upgrade gets 429). Room: at most 256 sockets.

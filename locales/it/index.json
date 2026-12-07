@@ -187,6 +187,7 @@
         "error_invalid": "Messaggio non accettato",
         "error_admin": "Non eliminato: token admin rifiutato",
         "remove": "Elimina questo messaggio",
+        "rainbow": "Penna arcobaleno (tocca ancora per l'inchiostro)",
         "review": "Disegni in attesa di approvazione",
         "error_dupe": "L'hai già mandato",
         "nowhere": "Da qualche parte"

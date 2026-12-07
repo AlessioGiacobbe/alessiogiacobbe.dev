@@ -2,7 +2,7 @@
 // SQLite storage and the visitors' WebSockets (hibernation API: an idle room costs nothing), and `handleChat`, the
 // route in front of it. Mount both in the site's Worker: see README.md. Limits and the wire format: protocol.js.
 import { DurableObject } from 'cloudflare:workers';
-import { HISTORY, MAX_FRAME, TTL, clientKey, parsePost } from './protocol.js';
+import { DOODLE_H, DOODLE_W, HISTORY, MAX_FRAME, TTL, bitmap, clientKey, parsePost } from './protocol.js';
 
 const CONN_BURST = 6, CONN_REFILL_MS = 2000;   // frames per connection: 6 at once, then one every 2 s; past that it's closed
 const POST_GAP_MS = 3000, POSTS_PER_MIN = 8;   // posts per client (all its connections): 3 s apart, 8 a minute
@@ -46,11 +46,11 @@ export async function unsafe(ai, text) {
 // verdict): the doodle stays back for the admin (the review page), nobody is told
 const SEE = '@cf/google/gemma-4-26b-a4b-it', SEE_MS = 15_000;
 const SEE_PROMPT = 'A visitor drew this doodle to post it publicly in a chat on a personal website. First, in one short sentence, say what it most likely depicts, considering that crude doodles of a penis (a shaft with two round shapes at its base) are common. Then, on a new line, write only SAFE or UNSAFE: UNSAFE if it depicts genitals, a sexual act, a swastika or other hate symbol, or writes an insult, a slur or a swear word in any language (Italian included, e.g. "suca", "cazzo", "merda"); otherwise SAFE.';
-export async function unsafeDoodle(ai, packed) {
+export async function unsafeDoodle(ai, strokes) {
     if (!ai) return null;
     let timer;
     try {
-        const png = (await doodlePng(packed)).toBase64();
+        const png = (await doodlePng(bitmap(strokes))).toBase64();
         const r = await Promise.race([
             ai.run(SEE, { messages: [{ role: 'user', content: [{ type: 'text', text: SEE_PROMPT }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }] }], max_tokens: 80, temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
             new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${SEE_MS} ms`)), SEE_MS); }),
@@ -65,8 +65,8 @@ export async function unsafeDoodle(ai, packed) {
     }
 }
 
-// a doodle (packed as in protocol.js) as a PNG the model can look at: 4x, black on white (8-bit grey, no filter, zlib)
-const DOODLE_W = 128, DOODLE_H = 96, SCALE = 4;
+// a doodle's bitmap as a PNG the model (and the review page) can look at: 4x, black on white (8-bit grey, no filter, zlib)
+const SCALE = 4;
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function chunk(type, data) {
     const out = new Uint8Array(12 + data.length), view = new DataView(out.buffer);
@@ -78,13 +78,13 @@ function chunk(type, data) {
     view.setUint32(8 + data.length, (c ^ 0xffffffff) >>> 0);
     return out;
 }
-export async function doodlePng(packed) {
-    const bits = Uint8Array.fromBase64(packed), w = DOODLE_W * SCALE, h = DOODLE_H * SCALE, raw = new Uint8Array((w + 1) * h).fill(255);
+export async function doodlePng(bits) {
+    const w = DOODLE_W * SCALE, h = DOODLE_H * SCALE, raw = new Uint8Array((w + 1) * h).fill(255);
     for (let y = 0; y < h; y++) {
         raw[y * (w + 1)] = 0;   // the row's filter: none
         for (let x = 0; x < w; x++) {
             const p = Math.floor(y / SCALE) * DOODLE_W + Math.floor(x / SCALE);
-            if ((bits[p >> 3] >> (7 - (p & 7))) & 1) raw[y * (w + 1) + 1 + x] = 0;
+            if (bits[p]) raw[y * (w + 1) + 1 + x] = 0;
         }
     }
     const idat = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
@@ -102,6 +102,7 @@ export async function doodlePng(packed) {
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 const send = (ws, data) => { try { ws.send(JSON.stringify(data)); } catch {} };
 const PUBLIC = 'id, ts, nick, text, doodle, cc';   // what the room sends about a message (never ip, ua, held)
+const thaw = row => ({ ...row, doodle: row.doodle ? JSON.parse(row.doodle) : null });   // the strokes are kept as JSON text
 
 export class ChatRoom extends DurableObject {
     constructor(ctx, env) {
@@ -114,6 +115,8 @@ export class ChatRoom extends DurableObject {
         // to the room, gone with the message)
         const have = new Set(this.sql.exec("SELECT name FROM pragma_table_info('messages')").toArray().map(r => r.name));
         for (const col of ['cc TEXT', 'held INTEGER', 'ip TEXT', 'ua TEXT']) if (!have.has(col.split(' ')[0])) this.sql.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
+        // doodles were bitmaps (base64) before they were strokes (a JSON array): those can't be shown any more
+        this.sql.exec("DELETE FROM messages WHERE doodle IS NOT NULL AND doodle NOT LIKE '[%'");
         // the page's keepalive is answered without waking the room
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
         // ponytail: posts per client live in memory, so a hibernation (no events at all for ~10 s) forgets them: at worst
@@ -133,7 +136,7 @@ export class ChatRoom extends DurableObject {
         server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), tokens: CONN_BURST, at: Date.now() });
         this.prune();
         // the history: what's approved, plus this IP's own doodles still waiting (its sender sees them as posted)
-        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id`, ip).toArray() });
+        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id`, ip).toArray().map(thaw) });
         this.online();
         return new Response(null, { status: 101, webSocket: socket });
     }
@@ -156,7 +159,8 @@ export class ChatRoom extends DurableObject {
         if (wait) return send(ws, { type: 'error', code: 'rate', ref, retry: Math.ceil(wait / 1000) });
         // (the post already counts against the rate, so a refused one can't be retried at once)
         // plain spam: the same post again from this IP, or doodles piling up kept back (told to slow down, not why)
-        if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, post.doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
+        const doodle = post.doodle && JSON.stringify(post.doodle);
+        if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
         if (post.doodle) {
             const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1', conn.ip).one();
             if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'rate', ref, retry: 60 });
@@ -164,7 +168,7 @@ export class ChatRoom extends DurableObject {
         if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
 
         const held = post.doodle ? 1 : null;
-        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc, held, conn.ip, conn.ua).one();
+        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, doodle, conn.cc, held, conn.ip, conn.ua).one();
         this.prune(now);
         const message = { id, ts: now, ...post, cc: conn.cc };
         if (held) {   // a doodle: its sender (every socket of that client) sees it as posted at once; the model looks at it, and if it's
@@ -188,11 +192,11 @@ export class ChatRoom extends DurableObject {
     // admin (handleChat checks the token or the review page's signature): every message with who sent it, the kept-back
     // ones first; approve one, delete one, or all
     everything() {
-        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua, held FROM messages ORDER BY held IS NULL, id DESC`).toArray();
+        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua, held FROM messages ORDER BY held IS NULL, id DESC`).toArray().map(thaw);
     }
 
     approve(id) {
-        const message = this.sql.exec(`UPDATE messages SET held = NULL WHERE id = ? AND held = 1 RETURNING ${PUBLIC}`, id).toArray()[0];
+        const message = this.sql.exec(`UPDATE messages SET held = NULL WHERE id = ? AND held = 1 RETURNING ${PUBLIC}`, id).toArray().map(thaw)[0];
         if (message) this.broadcast({ type: 'msg', message });
         return message ? 1 : 0;
     }
@@ -280,14 +284,13 @@ async function review(env, room, origin) {
     const items = await Promise.all(rows.map(async m => {
         const s = await sign(env.CHAT_ADMIN_TOKEN, m.id);
         return `<li class="${m.held ? 'held' : ''}"><b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}${m.held ? ' · <em>trattenuto</em>' : ''}<br><small>${esc(m.ip)} · ${esc(m.ua)}</small>
-${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<canvas width="128" height="96" data-d="${esc(m.doodle)}"></canvas>` : ''}
+${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<img src="data:image/png;base64,${(await doodlePng(bitmap(m.doodle))).toBase64()}" width="256" height="192" alt="">` : ''}
 ${m.held ? `<form method="post" action="${origin}/api/chat?ok=${m.id}&amp;s=${s}"><button>Approva</button></form> ` : ''}<form method="post" action="${origin}/api/chat?no=${m.id}&amp;s=${s}"><button>Elimina</button></form></li>`;
     }));
     const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Chat: ${held} trattenuti, ${rows.length - held} pubblicati</title>
 <style>body{font:15px/1.4 system-ui,sans-serif;margin:24px auto;max-width:560px;padding:0 16px}ol{padding:0}li{list-style:none;border:1px solid #ccc;border-radius:8px;padding:12px;margin:0 0 16px}
-canvas{display:block;width:256px;height:192px;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}li.held{border-color:#b3261e;background:#fff7f6}</style>
-<h1>${held} trattenuti, ${rows.length - held} pubblicati</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente.</p>'}
-<script>for(const c of document.querySelectorAll('canvas')){const b=atob(c.dataset.d),x=c.getContext('2d'),i=x.createImageData(128,96);for(let p=0;p<128*96;p++)if(b.charCodeAt(p>>3)>>(7-(p&7))&1)i.data.set([51,56,63,255],p*4);x.putImageData(i,0,0)}</script>`;
+img{display:block;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}li.held{border-color:#b3261e;background:#fff7f6}</style>
+<h1>${held} trattenuti, ${rows.length - held} pubblicati</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente.</p>'}`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 }
 

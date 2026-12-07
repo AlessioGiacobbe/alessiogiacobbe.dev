@@ -26,6 +26,7 @@
             "error_invalid": "That message wasn't accepted",
             "error_admin": "Not deleted: admin token refused",
             "remove": "Delete this message",
+        "rainbow": "Rainbow pen (tap again for ink)",
         "review": "Doodles waiting for approval",
         "error_dupe": "You've already sent that",
             "nowhere": "Somewhere"
@@ -58,6 +59,7 @@
             "error_invalid": "Messaggio non accettato",
             "error_admin": "Non eliminato: token admin rifiutato",
             "remove": "Elimina questo messaggio",
+        "rainbow": "Penna arcobaleno (tocca ancora per l'inchiostro)",
         "review": "Disegni in attesa di approvazione",
         "error_dupe": "L'hai già mandato",
             "nowhere": "Da qualche parte"
