@@ -46,6 +46,10 @@ angle in `occlude`, multiplying the final colour: about half the frame time of t
 a grain bump on the cards' plastic; film grain and a vignette over the whole page (`body::after`, `html::after`).
 Normals are rebuilt after `mergeVertices` (area-weighted): the exported ones leave diagonal shading seams on the shell. The occlusion's UVs
 are left out of that merge (their seams would split the normals) and the normals are copied back onto the model's own vertices.
+The hinge's knuckles and the lid's shell then get crease-aware normals (`crease`: area-weighted, only faces within 50° of a
+corner's own; they're un-indexed for it), or the sharp edges bled dark wedges along them on light shells. The lid's barrel
+(the hinge's middle) samples a white texel instead of the occlusion map: its strips there overlap another part's, and one
+band is a column a texel wide (grey patches and a wedge on a light shell).
 On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch, the on-screen power button or (when shut) a click anywhere toggle it.
 It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`).
 The top screen shows the head and the dialogue box; the bottom screen is the "game": a menu that opens one view at a time. B (or Esc) goes back.
@@ -131,13 +135,31 @@ Leave the model's own markings (labels, lid emblem) as they are.
 
 ### /fireworks
 
-An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvas) over the console, on a cream
-table (`.fireworks` in globals.css). Opened by ten taps on the head (a "fireworks" button in `yarn dev`); `/fireworks` and
+An endless, tilted grid of firework packs (`components/Fireworks.js`, lazy, its own WebGL canvases) over the console, on a cream
+table (`.fireworks` in globals.css). Opened by ten taps on the head or its dialogue box (some taps get a line in the dialogue box: `taps.<n>` in the
+locales), or the cheat code ↑↑↓↓←→←→ B A on the keyboard or the model's buttons (a "fireworks" button in `yarn dev`); `/fireworks` and
 `/it/fireworks` are prerendered with the table already covering the page, and the worker sends Italian browsers to the second.
 Packs are full size in the window's middle, squeezed smaller towards its edges and faded out there (`CORE`, `SOFT`, `FAR`), so
-cells come and go seamlessly; only cells that can show exist (a pool). The table opens as a clip-path circle from the tap and the
-packs land from there; `onShown` pauses Handheld's tick while it covers the window. Labels: `covers/*.png` (cut out of photos)
+cells come and go seamlessly; only cells that can show exist (a pool). Getting there is one move for both scenes (`glide.js`, a
+shared progress read every frame): Handheld's camera goes down (`strip`: the consoles, screens and tags go up out of the window)
+and its backdrop turns into the table's cream (the blit's `cream`), while the packs come up from below as far (`RISE`, the
+bottom rows a little later); then the layer's own cream takes over, unseen. Back, the other way, quicker. Reduced motion: a
+fade. Loaded at /fireworks, the packs rise in the same way over the page's cream. `onShown` pauses Handheld's tick while it's
+all there. It's mounted hidden from the fifth tap (or ↑↑↓↓) and warmed up
+before it moves (labels uploaded, shaders compiled), so the move starts at once and doesn't stall; clicks pass through the
+layer until it's all there. Labels: `covers/*.png` (cut out of photos)
 → `public/covers/*.webp` by `node scripts/covers.mjs`.
+A tap on a pack picks it up (a second canvas in front; the table's canvas gets a blur, eased in the tick) with a button to add it
+to the row bottom right: three packs fanned like a hand of cards (the same one more than once too; a fourth pushes the first out;
+a tap on the row takes the last off). No names on screen; its type is Nunito at 900, not the pixel font. With three, "Light them"
+sits over the row's foot (the packs behind it): lit, the three fly off (the row is empty again) and the show starts; a tap in the
+sky sends a quick shell up from under it, bursting there (`shoot`). A `multiply` div between the canvases is the night, its colour
+the light the bursts throw (`sky.light`). `components/pyro.js` has each pack's DNA (pattern, colours measured from its label,
+trail, ending) and the sky: additive points with trails, one dense show of the three together (all from the ground: shells,
+fans, mines; a finale, three shells carrying all three, a gold curtain; it ends while the gold still hangs: what's left goes out
+and the light comes back), its star counts scaled down when frames run slow (`q`).
+Performance: each canvas is capped at `PIXELS`; only one canvas draws at a time when it can (the row lies on the table's canvas
+until it's blurred or night; the table stops drawing once fully blurred); the sky draws nothing (draw range 0) when empty.
 
 ### The 3D head
 
@@ -149,7 +171,8 @@ To use a new photo, rerun the script (setup steps in its docstring). `three` is 
 ### Design system
 
 Inside the screens, a handheld system-menu look (an original rendition: own icons from react-icons, no console assets):
-striped grid with dotted crossings (`.ds-grid`), status bar of chips (`.ds-status`, `.ds-chip`), title bar (`.ds-title`),
+striped grid with dotted crossings (`.ds-grid`), status bar of chips (`.ds-status`, `.ds-chip`), title bar (`.ds-title`, folded
+away with `.is-off` in the menu and the chat),
 small system icons along the bottom (`.ds-icons` + `.ds-btn`), bevelled panels (`.ds-panel`: long `.ds-slot`, square-ish `.ds-app`)
 whose cursor is a blue frame with breathing corner brackets, plain cards (`.ds-card`), glass over each screen (`.ds::after`).
 Tokens are CSS variables in `styles/globals.css` (`--color-*`, `--ds-*`). Fonts: Nunito for text, Pixelify Sans (`.pixel`) for system labels.

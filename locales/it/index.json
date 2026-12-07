@@ -57,6 +57,12 @@
     "dev_age_label": "{{years}} anni di esperienza",
     "present": "oggi",
     "download_cv": "Scarica il CV",
+    "taps": {
+        "3": "Basta toccarmi!",
+        "5": "Non otterrai nulla",
+        "7": "Ancora niente...",
+        "9": "Va bene, hai vinto tu, ti faccio vedere una cosa..."
+    },
     "talk": {
         "chat": ["Lascia un saluto, o un disegno!", "Qui scrive chi passa a trovarmi: sii gentile!"],
         "intro": [
@@ -150,7 +156,12 @@
     },
     "browse_consoles": "Sfoglia le console",
     "browse_hint": "trascina o scorri, toccane una per sceglierla",
+    "fireworks": "Fuochi d'artificio",
     "fireworks_back": "Torna",
+    "fireworks_add": "Aggiungi alla selezione",
+    "fireworks_pick": "Scegli 3 fuochi: {{n}}/3",
+    "fireworks_launch": "Accendi!",
+    "fireworks_remove_named": "Togli {{name}}",
     "loading": "Accensione",
     "chat": {
         "title": "Chat",

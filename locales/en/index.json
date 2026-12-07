@@ -57,6 +57,12 @@
     "dev_age_label": "{{years}} years of experience",
     "present": "present",
     "download_cv": "Download CV",
+    "taps": {
+        "3": "Stop poking me!",
+        "5": "You won't get anything",
+        "7": "Still nothing...",
+        "9": "Fine, you win, let me show you something..."
+    },
     "talk": {
         "chat": ["Leave a hello, or a doodle!", "Everyone who drops by writes here: be nice!"],
         "intro": [
@@ -150,7 +156,12 @@
     },
     "browse_consoles": "Browse consoles",
     "browse_hint": "drag or scroll, tap one to pick it",
+    "fireworks": "Fireworks",
     "fireworks_back": "Back",
+    "fireworks_add": "Add to the selection",
+    "fireworks_pick": "Pick 3 fireworks: {{n}}/3",
+    "fireworks_launch": "Light them!",
+    "fireworks_remove_named": "Remove {{name}}",
     "loading": "Powering on",
     "chat": {
         "title": "Chat",

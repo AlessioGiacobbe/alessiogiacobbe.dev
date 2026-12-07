@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { BACKDROP_FRAGMENT, BACKDROP_VERTEX, backdropValues } from './backdrop';
+import * as glide from './glide';
 
 // The handheld is a real model (public/ds.glb, exported from Blender by scripts/export_ds.py) in a three.js scene.
 // On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch or (shut) any click toggle it.
@@ -393,12 +394,22 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             }));
             bg.frustumCulled = false;
             const bgScene = new THREE.Scene().add(bg), bgCamera = new THREE.Camera();
-            // drawn at its own coarse resolution (one texel per backdrop pixel), then stretched over the view unfiltered
+            // drawn at its own coarse resolution (one texel per backdrop pixel), then stretched over the view unfiltered. On the
+            // way to /fireworks (`cream`, glide.js) it turns into the table there (globals.css .fireworks: its cream, lighter
+            // round the middle), behind the console going up, so the table's own cream takes over unseen
             const bgTarget = new THREE.WebGLRenderTarget(1, 1, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false });
             const blit = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
                 vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-                fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }',
-                uniforms: { map: { value: bgTarget.texture } }, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+                fragmentShader: `
+                    uniform sampler2D map;
+                    uniform float cream;
+                    varying vec2 vUv;
+                    void main() {
+                        vec2 d = (vUv - vec2(0.5, 0.54)) / vec2(0.6, 0.55);
+                        vec3 table = mix(vec3(0.937, 0.902, 0.835), vec3(1.0), 0.65 * clamp(1.0 - length(d) / 0.75, 0.0, 1.0));
+                        gl_FragColor = mix(texture2D(map, vUv), vec4(table, 1.0), cream);
+                    }`,
+                uniforms: { map: { value: bgTarget.texture }, cream: { value: 0 } }, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
             }));
             blit.frustumCulled = false;
             const blitScene = new THREE.Scene().add(blit);
@@ -474,6 +485,47 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 g.setAttribute('normal', new THREE.BufferAttribute(to, 3));
                 g.setAttribute('uv', uv);
             });
+            // the lid's barrel (the hinge's middle, between the base's knuckles) has its occlusion in three strips that another
+            // part's overlaps (half of it took that part's shadows) and a band along it in a column one texel wide (it took
+            // its neighbours'): grey patches and a wedge on a light shell. It takes none (a white texel); the lights shade it.
+            // Its slot, in the middle, keeps its own
+            const lidShell = model.getObjectByName('lid').children.find(o => o.isMesh && o.material.name === 'Material');
+            {
+                const uv = lidShell.geometry.getAttribute('uv'), at = lidShell.geometry.getAttribute('position');
+                for (let i = 0; i < uv.count; i++) {
+                    const u = uv.getX(i) * 512, v = (1 - uv.getY(i)) * 512;
+                    const strips = (u > 348 && u < 395) || (u > 424 && u < 426);
+                    if (strips && v > 214 && v < 365 && Math.hypot(at.getY(i), at.getZ(i)) < 0.18) uv.setXY(i, 0.3, 0.5);
+                }
+            }
+            // where the hinge's knuckles and the lid's barrel meet flat faces at sharp edges, normals averaged across those
+            // bled a dark wedge along them (on a light shell). There a corner only takes in the faces within 50° of its own
+            // (still weighted by area), so the edges stay sharp; each face then has its own corners
+            const crease = mesh => {
+                const g = mesh.geometry.toNonIndexed(), at = g.getAttribute('position'), faces = at.count / 3, cos = Math.cos((50 * Math.PI) / 180);
+                const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), normals = [], units = [], sum = new THREE.Vector3();
+                for (let f = 0; f < faces; f++) {
+                    a.fromBufferAttribute(at, f * 3);
+                    b.fromBufferAttribute(at, f * 3 + 1).sub(a);
+                    c.fromBufferAttribute(at, f * 3 + 2).sub(a);
+                    normals.push(new THREE.Vector3().crossVectors(b, c));   // its length is twice the face's area
+                    units.push(normals[f].clone().normalize());
+                }
+                const key = i => `${Math.round(at.getX(i) * 1e4)},${Math.round(at.getY(i) * 1e4)},${Math.round(at.getZ(i) * 1e4)}`, corners = new Map();
+                for (let i = 0; i < at.count; i++) corners.set(key(i), [...(corners.get(key(i)) ?? []), Math.floor(i / 3)]);
+                const out = new Float32Array(at.count * 3);
+                for (let i = 0; i < at.count; i++) {
+                    const own = units[Math.floor(i / 3)];
+                    sum.set(0, 0, 0);
+                    for (const f of corners.get(key(i))) if (units[f].dot(own) >= cos) sum.add(normals[f]);
+                    sum.normalize().toArray(out, i * 3);
+                }
+                g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+                mesh.geometry.dispose();
+                mesh.geometry = g;
+            };
+            crease(model.getObjectByName('hinge').children.find(o => o.isMesh && o.material.name === 'Material'));
+            crease(lidShell);
             // no Start or Select: the two buttons go, and so does their printing on the base (the labels beside them)
             for (const name of ['btn_start', 'btn_select']) model.getObjectByName(name).removeFromParent();
             for (const o of model.getObjectByName('base').children) {
@@ -588,9 +640,20 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             });
             const [bottomScreen, topScreen] = screens;
 
-            // top screen: the head at 256x192, nearest-filtered, under the bubble
-            const rt = new THREE.WebGLRenderTarget(256, 192, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+            // top screen: the head at 256x192, under the bubble. Its pixels stay sharp but each one's edge is blended over one
+            // screen pixel ("sharp bilinear"): sampled nearest, the grid's rows and lines a texel wide came and went as the
+            // console floats, and flickered with it turned sideways (its scale uneven across the screen)
+            const rt = new THREE.WebGLRenderTarget(256, 192, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
             const topGlass = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: rt.texture, color: 0x000000, toneMapped: false }));
+            topGlass.material.onBeforeCompile = shader => {
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, sharp( vMapUv ) )'))
+                    .replace('void main() {', `vec2 sharp(vec2 uv) {
+                        vec2 size = vec2(256.0, 192.0), px = uv * size, seam = floor(px + 0.5);
+                        return (seam + clamp((px - seam) / fwidth(px), -0.5, 0.5)) / size;
+                    }
+                    void main() {`);
+            };
             topGlass.position.z = -0.001;
             topScreen.anchor.add(topGlass);
             const topScene = new THREE.Scene();
@@ -781,7 +844,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             };
 
             // viewW x viewH: the canvas; the window is the part of it `lift` px down, `viewSeen` px tall (all of it but on iOS)
-            let viewW = 1, viewH = 1, viewSeen = 1, lift = 0, unitPx = 1, beside = 1, besideRoom = false;
+            let viewW = 1, viewH = 1, viewSeen = 1, lift = 0, unitPx = 1, beside = 1, besideRoom = false, eyeY = 0, strip = 1;
             const resize = () => {
                 if (edge) {
                     scrollTo(0, LIFT);
@@ -794,8 +857,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 // the camera sees the whole canvas at k px per unit (at the device's depth), lowered or raised so the device
                 // sits in the window's middle. Not a view offset: CSS3DRenderer stretches the screens by one that isn't uniform
                 camera.aspect = w / h;
-                camera.position.set(0, (lift + seen / 2 - h / 2) / k, h / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
+                camera.position.set(0, (eyeY = (lift + seen / 2 - h / 2) / k), h / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
                 camera.updateProjectionMatrix();
+                // /fireworks: the camera goes down this far (the window's height and more), so the console leaves at the top
+                strip = (1.3 * seen) / k;
                 // the next colours either side: at the view's edges, cut off by them (half of each showing at most, clear
                 // of the device); none without room for a good part of them (phones)
                 const D = width * k, peekW = PEEK * D, showing = Math.min(0.5 * peekW, w / 2 - D / 2 - GAP * D);
@@ -1054,6 +1119,10 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 dt = Math.min(0.05, gap / 1000);
                 last = now;
                 govern(now, gap);
+                // on its way to /fireworks (or back from there): everything goes up out of the window, the backdrop turns cream
+                const fw = glide.at(now);
+                camera.position.y = eyeY - (motion ? fw : 0) * strip;
+                blit.material.uniforms.cream.value = fw;
 
                 // entrance: rises from below spinning one and a half turns, shut, and stops with the lid towards you
                 spin = Math.min(1, spin + dt / SPIN);
@@ -1470,7 +1539,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
     // shut, the whole scene is the button that opens it. Over it, the consoles' names (placed by the tick, browsing only)
     return (
         <>
-            <div ref={mount} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
+            <div ref={mount} inert={paused} className={`scene fixed inset-0 ${open ? '' : 'cursor-pointer'}`} />
             <div ref={labels} aria-hidden="true" className="scene pointer-events-none fixed inset-0 z-10 overflow-hidden">
                 {shellNames?.map((name, i) => (
                     <span key={i} style={{ opacity: 0 }} className="pixel absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-[13px] text-[#3a4048] shadow-md transition-colors duration-200 [&.is-centred]:border-transparent [&.is-centred]:bg-[var(--ds-ink)] [&.is-centred]:text-white">

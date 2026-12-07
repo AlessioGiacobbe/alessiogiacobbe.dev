@@ -15,6 +15,7 @@ import { DOODLE_W as W, DOODLE_H as H, HISTORY, MAX_TEXT, NICK_MIN, packDoodle, 
 
 const INK = [0x33, 0x38, 0x3f];   // --color-ink
 const TOP = 12;                   // the sheet's first line, for text: doodle rows 0-11 stay blank and aren't shown
+const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';   // globals.css --ease: a drawing lifting off the sheet, or coming onto it
 // pen and eraser sizes, in doodle pixels
 const SIZES = { pen: { thin: 1, thick: 2 }, eraser: { thin: 4, thick: 8 } };
 
@@ -117,28 +118,37 @@ export default function ChatSection({ t, nick, top, url }) {
     const pending = useRef(null), mine = useRef(new Set()), bits = useRef(new Uint8Array(W * H));
     const canvas = useRef(null), list = useRef(null), stick = useRef(true);
     const arrived = useRef(false);   // the history's last change is a new message (not the history on connect, a delete)
+    const lastShown = useRef('');   // the notice's text, kept while it fades out
 
     const wipe = () => {
         bits.current.fill(0);
         paint(canvas.current, bits.current);
         setInked(false);
     };
-    // a sent drawing lifts off towards the history above and fades, then the sheet is clean
+    // a sent drawing lifts off towards the history above and fades. The sheet is clean at once (the next drawing can
+    // start, and the sent one can't go twice); only the picture on screen lifts, then it's redrawn from the clean sheet
     const lift = () => {
         const el = canvas.current;
-        if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return wipe();
+        bits.current.fill(0);
+        setInked(false);
+        if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return paint(el, bits.current);
         const a = el.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-24px)', opacity: 0 }],
-            { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' });
-        a.onfinish = () => { wipe(); a.cancel(); };
+            { duration: 220, easing: EASE, fill: 'forwards' });
+        a.onfinish = () => {
+            if (canvas.current) paint(canvas.current, bits.current);
+            a.cancel();
+        };
     };
-    // the latest message onto the sheet, to answer on it
+    // the latest message onto the sheet, to answer on it: it comes down from the history, the lift the other way round
     const copy = () => {
-        const last = messages.at(-1);
+        const last = messages.at(-1), el = canvas.current;
         if (!last) return;
         bits.current.set(last.doodle ? unpackDoodle(last.doodle) : new Uint8Array(W * H));
-        paint(canvas.current, bits.current);
+        paint(el, bits.current);
         setInked(!!last.doodle);
         setText(last.text);
+        if (el.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+            el.animate([{ transform: 'translateY(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
     };
 
     const [state, send] = useRoom(url, m => {
@@ -254,6 +264,7 @@ export default function ChatSection({ t, nick, top, url }) {
     };
 
     const shown = notice ?? (state === 'open' ? null : t(`chat.${state}`));
+    if (shown) lastShown.current = shown;
     const pressed = 'aria-pressed:border-[var(--ds-ink)] aria-pressed:text-[var(--ds-ink)] aria-pressed:shadow-[inset_0_1px_2px_rgb(0_0_0/0.25)] aria-pressed:[background:linear-gradient(#d3d6da,#fff)]';
     const toggle = (label, on, onClick, icon) => (
         <button type="button" aria-pressed={on} aria-label={label} title={label} onClick={onClick} className={`ds-btn h-[26px] w-6 px-0 ${pressed}`}>{icon}</button>
@@ -308,7 +319,7 @@ export default function ChatSection({ t, nick, top, url }) {
                         aria-label={t('chat.message')} enterKeyHint="send" autoComplete="off"
                         className="absolute inset-x-0 top-0 h-[24px] appearance-none rounded-none border-b border-[#9ea3aa] px-2 text-[13px] font-semibold [background-color:color-mix(in_srgb,var(--ds-accent)_8%,#fff)] placeholder:text-[#6f757d] focus:border-[var(--ds-accent)] focus:shadow-[inset_0_-1px_0_var(--ds-accent)] focus:outline-none" />
                     <p role="status" className="pointer-events-none absolute inset-x-1 bottom-1.5 text-center">
-                        {shown && <span className="settle inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1.5 text-[11px] font-bold leading-5 text-[#3a4048]">{shown}</span>}
+                        <span className={`${shown ? 'settle' : 'leave'} inline-block rounded-[3px] border border-[#9ea3aa] bg-white/90 px-1.5 text-[11px] font-bold leading-5 text-[#3a4048]`}>{shown || lastShown.current}</span>
                     </p>
                 </div>
 

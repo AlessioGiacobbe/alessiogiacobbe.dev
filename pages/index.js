@@ -104,6 +104,7 @@ export default function Home({ path }) {
     const top = useRef(null);
     const bottom = useRef(null);
     const [view, setView] = useState('menu');
+    const title = useRef('');   // the title bar's text: the last view's while it folds away into the menu
     const [open, setOpen] = useState(true);
     const [talking, setTalking] = useState(false);
     const [noGL, setNoGL] = useState(false);
@@ -119,17 +120,25 @@ export default function Home({ path }) {
     const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
     const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
     const names = useRef(null);                        // chat/src/protocol.js, loaded after the page
-    // /fireworks: over the console, at its own address. Opened by ten taps on the head; `fwOrigin` is where (none: the
-    // page was loaded there). Mounted (in the browser only) from the first time it opens; `fwShown` once it covers the window
+    // /fireworks: over the console, at its own address. Opened by ten taps on the head (or its dialogue box). Mounted (in the
+    // browser only, hidden) from the fifth tap or the first time it opens, so it's ready to move in at once; `fwShown` once
+    // it's all there. `fwLoaded`: the page was loaded there (its cream covers the console until the packs are in)
     const [fw, setFw] = useState(() => FIREWORKS.test(path ?? ''));
     const [fwUsed, setFwUsed] = useState(false);
     useEffect(() => { if (fw) setFwUsed(true); }, [fw]);
-    const [fwOrigin, setFwOrigin] = useState(null);
+    const [fwLoaded, setFwLoaded] = useState(() => FIREWORKS.test(path ?? ''));
     const [fwShown, setFwShown] = useState(false);
     const taps = useRef({ n: 0, at: 0 });
+    const [tease, setTease] = useState(0);   // the tap on the head the dialogue box is answering (`taps.<n>`; 0: none)
+    const inputs = useRef([]);               // the last ten buttons pressed, for the cheat code
     const years = new Date().getFullYear() - 2019;
     const job = JOBS[card];
     const topic = view === 'menu' ? 'intro' : view === 'work' && job ? 'card' : view;
+    if (view !== 'menu') title.current = t(`tabs.${view}`);
+    useEffect(() => setTease(0), [topic]);
+    useEffect(() => { if (fwShown) setTease(0); }, [fwShown]);   // out of sight, the box goes back to the view's lines
+    const teases = t('taps', {}, { returnObjects: true });
+    const teased = tease && typeof teases === 'object' ? teases[tease] : null;
     const cards = useMemo(() => JOBS.map(item => cardLabel(item, t(item.title), t('present'))), [t]);
     const shellNames = useMemo(() => SHELL_NAMES.map(name => t(`colors.${name}`)), [t]);
     const go = useCallback(key => { press('btn_a'); setView(key); }, []);
@@ -152,11 +161,23 @@ export default function Home({ path }) {
         if (name === 'btn_y') setView('themes');
     }, [step]);
 
-    const openFireworks = useCallback(at => {
-        setFwOrigin(at);
+    const openFireworks = useCallback(() => {
+        setFwLoaded(false);
         setFw(true);
         history.pushState({ fireworks: true }, '', `${lang === 'it' ? '/it' : ''}/fireworks`);
     }, [lang]);
+    // ↑ ↑ ↓ ↓ ← → ← → B A, on the keyboard (B and A, or Esc and Enter) or on the console's own buttons: the fireworks open.
+    // True when this press finished it (the press then does nothing else)
+    const cheat = useCallback(input => {
+        const typed = (inputs.current = [...inputs.current, input].slice(-10)).join(' ');
+        if (typed.endsWith('up up down down')) setFwUsed(true);
+        if (typed !== 'up up down down left right left right b a') return false;
+        inputs.current = [];
+        openFireworks();
+        return true;
+    }, [openFireworks]);
+    // the console's buttons, clicked on the model: the cheat code first
+    const pressed = useCallback((name, dir) => cheat(name === 'dpad' ? dir : name.replace('btn_', '')) || button(name, dir), [cheat, button]);
     // back where it was opened from; loaded there, to the console's page
     const closeFireworks = useCallback(() => {
         if (history.state?.fireworks) return history.back();
@@ -165,19 +186,25 @@ export default function Home({ path }) {
     }, [lang]);
     useEffect(() => {
         const onPop = () => {
-            setFwOrigin(at => at ?? { x: innerWidth / 2, y: innerHeight / 2 });
+            setFwLoaded(false);
             setFw(FIREWORKS.test(location.pathname));
         };
         addEventListener('popstate', onPop);
         return () => removeEventListener('popstate', onPop);
     }, []);
-    // ten taps on the head, each soon after the last (from the fifth the labels start downloading)
-    const tapHead = e => {
+    // ten taps on the head or its dialogue box, each soon after the last (from the fifth the fireworks get ready, hidden). Some
+    // taps get an answer in the dialogue box (`taps.<n>`); it stays until the next one, or the view changes. The ninth's
+    // promises something: while it's up, the next tap opens them, however long it took to read; and it stays up as the
+    // console goes (the view's lines come back while it's out of sight)
+    const tapHead = () => {
         const tap = taps.current, now = performance.now();
-        tap.n = now - tap.at < 1200 ? tap.n + 1 : 1;
+        tap.n = now - tap.at < 1200 || tease === 9 ? tap.n + 1 : 1;
         tap.at = now;
-        if (tap.n === 5) import('../components/Fireworks').then(m => m.preload(), () => {});
-        if (tap.n === 10) { tap.n = 0; openFireworks({ x: e.clientX, y: e.clientY }); }
+        if (teases[tap.n]) setTease(tap.n);
+        if (tap.n === 5) setFwUsed(true);
+        if (tap.n !== 10) return;
+        tap.n = 0;
+        openFireworks();
     };
 
     // the favourite colour and the console's colour are remembered on this device
@@ -233,6 +260,8 @@ export default function Home({ path }) {
         const onKey = e => {
             if (fw) return;   // the fireworks have their own keys
             if (e.target.closest?.('input, textarea')) return;   // typing (the chat) is just typing
+            const input = ARROWS[e.key] ?? { a: 'a', A: 'a', Enter: 'a', b: 'b', B: 'b', Escape: 'b' }[e.key];
+            if (input && cheat(input)) return e.preventDefault();
             // browsing consoles: arrows move the carousel, Enter picks, Esc puts it back as it was
             if (browsing) {
                 if (e.key === 'Escape') setBrowsing(false);
@@ -250,7 +279,7 @@ export default function Home({ path }) {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [button, browsing, centre, pickShell, fw]);
+    }, [button, browsing, centre, pickShell, fw, cheat]);
 
     // the system menu: a long slot panel, two app panels side by side, a second slot, small icons at the bottom
     const panel = (key, className, children, i) => (
@@ -269,7 +298,7 @@ export default function Home({ path }) {
 
             {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} shells={SHELL_LIST} shellNames={shellNames} shellIndex={SHELL_NAMES.indexOf(shell)} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
                 cards={cards} card={card} backdrop={backdrop} paused={fwShown}
-                onToggle={toggle} onButton={button} onPickShell={pickShell} onBrowse={browseShells}
+                onToggle={toggle} onButton={pressed} onPickShell={pickShell} onBrowse={browseShells}
                 onCentre={setCentre} onInsert={insert} onReady={setReady} onFail={setNoGL} />}
 
             {/* while three.js and the model load: where the console will be, it's powering on (clear of the window's top and
@@ -305,14 +334,15 @@ export default function Home({ path }) {
                                 <img src="/avatar.jpg" alt="" className="mx-auto h-full w-auto rounded-full object-cover" />
                             )}
                         </div>
-                        <div className="px-2 pb-2">
-                            <SpeechBubble key={`${lang}:${topic === 'card' ? `card${card}` : topic}`} lines={t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
+                        <div className="px-2 pb-2" onClick={tapHead}>
+                            <SpeechBubble key={`${lang}:${teased ? `tap${tease}` : topic === 'card' ? `card${card}` : topic}`} lines={teased ? [teased] : t(`talk.${topic}`, { years, company: job && t(job.title), role: job?.role.toLowerCase() }, { returnObjects: true })} onTalking={setTalking} />
                         </div>
                     </>}
                 </Screen>
 
                 <Screen screenRef={bottom} className="ds-grid">
-                    {view !== 'menu' && <h2 className={view === 'chat' ? 'visually-hidden' : 'ds-title pixel'}>{t(`tabs.${view}`)}</h2>}
+                    {/* the title bar folds away in the menu (and the chat, which keeps it for screen readers), so nothing jumps */}
+                    <h2 aria-hidden={view === 'menu' || undefined} className={`ds-title pixel ${view === 'menu' || view === 'chat' ? 'is-off' : ''}`}>{title.current}</h2>
                     {/* keyed: a new view starts scrolled to the top and replays its entrance */}
                     {/* the chat: its drawing pad here, its history on the top screen */}
                     {view === 'chat' ? <Suspense fallback={null}><ChatSection t={t} nick={nick} top={chatTop} /></Suspense> : <ScrollPane key={view}>
@@ -365,14 +395,14 @@ export default function Home({ path }) {
             </div>
 
             {/* loaded at /fireworks, the table covers the page from the first paint, until the fireworks are drawn over it */}
-            {fw && !fwOrigin && !fwShown && <div className="fireworks scene fixed inset-0 z-30" />}
+            {fw && fwLoaded && !fwShown && <div className="fireworks scene fixed inset-0 z-30" />}
             {fwUsed && (
                 <Suspense fallback={null}>
-                    <Fireworks open={fw} origin={fwOrigin} back={t('fireworks_back')} onShown={setFwShown} onClose={closeFireworks} onFail={closeFireworks} />
+                    <Fireworks open={fw} onShown={setFwShown} onClose={closeFireworks} onFail={closeFireworks} />
                 </Suspense>
             )}
             {import.meta.env.DEV && !fw && (
-                <button type="button" onClick={e => openFireworks({ x: e.clientX, y: e.clientY })} className="pixel fixed bottom-3 right-3 z-20 rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-xs">fireworks</button>
+                <button type="button" onClick={() => openFireworks()} className="pixel fixed bottom-3 right-3 z-20 rounded-full border border-[#6f757d] bg-white/90 px-3 py-1 text-xs">fireworks</button>
             )}
         </>
     );
