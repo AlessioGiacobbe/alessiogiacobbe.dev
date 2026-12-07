@@ -314,12 +314,12 @@ function buildHead(THREE, data, texture) {
     return { head: new THREE.Group().add(front, back), setJaw };
 }
 
-export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, backdrop, chatting, paused,
+export default function Handheld({ top, bottom, open, talking, shells, shellNames, shellIndex, working, browsing, cards: cardInfo, card, slots, backdrop, chatting, paused,
     onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onReady, onFail }) {
     const mount = useRef(null);
     const labels = useRef(null);
     const live = useRef({});
-    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, backdrop, paused, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert };
+    live.current = { open, talking, shells, shellIndex, working, browsing, chatting, cardInfo, card, slots, backdrop, paused, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert };
 
     useEffect(() => {
         const el = mount.current, topEl = top.current, bottomEl = bottom.current;
@@ -1084,6 +1084,18 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const wear = i => {
                 current = i;
                 paint(materials, live.current.shells[i]);
+                // each colour has its own card in it (`slots`): shut, the consoles only trade places, so the one this
+                // colour had is in at once, and the one in the colour it was stays with that console, in the row
+                const mine = live.current.slots?.[i] ?? -1;
+                if (mine !== slotted && !phase) {
+                    if (slotted >= 0) {
+                        const c = Object.assign(cards[slotted], { state: 'home', face: 1, u: 0 });
+                        c.pos.copy(c.away);
+                        c.vel.set(0, 0, 0);
+                    }
+                    if (mine >= 0) Object.assign(cards[mine], { state: 'in', face: 0, u: 1 });
+                    slotted = wanted = lastCard = mine;
+                }
             };
             // a damped spring (stiffness k, damping c): c below 2*sqrt(k) overshoots a little before it settles
             const spring = (x, v, goal, k, c) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
@@ -1174,8 +1186,9 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 [zoom, zoomVel] = motion ? spring(zoom, zoomVel, zoomGoal, 70, 10) : [zoomGoal, 0];
                 const switching = current !== target || browse || zoom < 0.97 || Math.abs(offset - home) > 0.02;
 
-                // another card: the page's `card` changed (a drop here, or a tap on the list)
-                if (live.current.card !== lastCard) wanted = lastCard = live.current.card;
+                // another card: the page's `card` changed (a drop here, or a tap on the list). Not when it's another colour's
+                // own (a colour being picked): that one comes with the colour (`wear`)
+                if (live.current.card !== lastCard && live.current.shellIndex === current) wanted = lastCard = live.current.card;
                 if (!phase && wanted !== slotted && spin === 1) {
                     if (motion) {
                         phase = 'close';
@@ -1282,6 +1295,22 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                     const shown = Math.max(clamp(crowd, 1.2), peek * clamp(2 - Math.abs(rel))) * (1 + 0.12 * t.lift);
                     t.group.visible = t.shadow.visible = i !== current && shown > 0.01;
                     t.twin.position.copy(shutCentre).negate();
+                    // its own card in its slot, as far out as one in the front console: a copy (the same meshes, the same
+                    // label) of the job's card
+                    const own = i === current ? -1 : live.current.slots?.[i] ?? -1;
+                    if (own !== t.card) {
+                        if (t.copy) t.group.remove(t.copy);
+                        t.card = own;
+                        t.copy = own >= 0 ? cards[own].group.clone() : null;
+                        if (t.copy) {
+                            t.twin.updateMatrix();
+                            t.copy.position.set(SLOT[0], SLOT[1], SLOT[2] + CARD_H / 2 - SEATED).applyMatrix4(t.twin.matrix);
+                            t.copy.quaternion.setFromAxisAngle(up, Math.PI);   // label down, contacts in, as it went in
+                            t.copy.scale.setScalar(1);
+                            t.copy.visible = true;
+                            t.group.add(t.copy);
+                        }
+                    }
                     place(t.group, t.shadow, i, 0, { x: -Math.sign(rel) * t.lift * peek * 0.06 * width });
                     t.group.scale.multiplyScalar(shown);
                     t.shadow.scale.multiplyScalar(shown);
