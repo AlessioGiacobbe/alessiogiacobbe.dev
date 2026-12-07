@@ -19,6 +19,10 @@
   "migrations": [{ "tag": "chat-v1", "new_sqlite_classes": ["ChatRoom"] }],
   // the chat's second filter, Llama Guard (chat/src/chat.js). Always the real model, also under wrangler dev
   "ai": { "binding": "AI" },
+  // doodles wait for approval: a mail to CHAT_ADMIN_EMAIL from CHAT_FROM (Email Sending, enabled on the domain:
+  // npx wrangler email sending enable alessiogiacobbe.dev) with a link to the review page
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": { "CHAT_ADMIN_EMAIL": "giacobbealessio@gmail.com", "CHAT_FROM": "chat@alessiogiacobbe.dev" },
   "workers_dev": true,
   "routes": [
     { "pattern": "alessiogiacobbe.dev", "custom_domain": true },

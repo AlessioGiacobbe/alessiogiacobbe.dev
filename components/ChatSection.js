@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiCopy, FiSend, FiTrash2 } from 'react-icons/fi';
+import { FiCopy, FiInbox, FiSend, FiTrash2 } from 'react-icons/fi';
 import { LuEraser, LuPencil } from 'react-icons/lu';
 import useTranslation from '../i18n';
 import ScrollPane from './ScrollPane';
@@ -119,6 +119,26 @@ export default function ChatSection({ t, nick, top, url }) {
     const canvas = useRef(null), list = useRef(null), stick = useRef(true);
     const arrived = useRef(false);   // the history's last change is a new message (not the history on connect, a delete)
     const lastShown = useRef('');   // the notice's text, kept while it fades out
+    const [cool, setCool] = useState(false);      // just posted: Send rests for the room's gap, instead of being told to slow down
+    const api = url ? url.replace(/^ws/, 'http') : '/api/chat';
+    // the admin token, if this device has one (ds-chat-admin): a delete button on each message, and a link to the doodles
+    // waiting (the review page, signed like the links in the admin's mail: id 0 is the whole queue)
+    const [admin, setAdmin] = useState(null), [review, setReview] = useState(null);
+    useEffect(() => {
+        let token = null;
+        try { token = localStorage.getItem('ds-chat-admin'); } catch {}
+        setAdmin(token);
+        if (!token) return;
+        crypto.subtle.importKey('raw', new TextEncoder().encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+            .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode('review:0')))
+            .then(sig => setReview(`${api}?review=0&s=${[...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32)}`), () => {});
+    }, [api]);
+    // the room tells everyone, this list included; a refused token is forgotten
+    const remove = async id => {
+        const res = await fetch(`${api}?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin}` } }).catch(() => null);
+        if (res?.status === 401) { setAdmin(null); try { localStorage.removeItem('ds-chat-admin'); } catch {} }
+        if (!res?.ok) setNotice(t('chat.error_admin'));
+    };
 
     const wipe = () => {
         bits.current.fill(0);
@@ -151,27 +171,35 @@ export default function ChatSection({ t, nick, top, url }) {
             el.animate([{ transform: 'translateY(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: EASE });
     };
 
+    // the room took the post (shown, or held for approval): the sheet is cleared and lifts, Send rests for the room's gap
+    const sent = () => {
+        const was = pending.current.text;
+        pending.current = null;
+        setBusy(false);
+        setText(now => (now === was ? '' : now));   // unless you've started the next one
+        lift();
+        stick.current = true;
+        setCool(true);
+        setTimeout(() => setCool(false), 3000);
+    };
+
     const [state, send] = useRoom(url, m => {
         if (m.type === 'hello') { stick.current = true; setMessages(m.messages); }
         if (m.type === 'msg') {
             arrived.current = true;
             const { message } = m;
             if (m.ref && m.ref === pending.current?.ref) {
-                const sent = pending.current.text;
                 mine.current.add(message.id);
-                pending.current = null;
-                setBusy(false);
-                setText(now => (now === sent ? '' : now));   // unless you've started the next one
-                lift();
-                stick.current = true;
+                sent();
             } else setSaid(message.text ? t('chat.said', { nick: message.nick, text: message.text }) : t('chat.doodle_by', { nick: message.nick }));
             setMessages(list => [...list, message].slice(-HISTORY));
         }
+        if (m.type === 'held' && m.ref === pending.current?.ref) { sent(); setNotice(t('chat.held')); }   // a doodle: it shows once approved
         if (m.type === 'delete') setMessages(list => list.filter(x => x.id !== m.id));
         if (m.type === 'clear') setMessages([]);
         if (m.type === 'error') {
             if (m.ref === pending.current?.ref) { pending.current = null; setBusy(false); }
-            setNotice(t(`chat.error_${['rate', 'nick', 'empty', 'rude'].includes(m.code) ? m.code : 'invalid'}`, { s: m.retry }));
+            setNotice(t(`chat.error_${['rate', 'nick', 'empty', 'rude', 'dupe', 'queue'].includes(m.code) ? m.code : 'invalid'}`, { s: m.retry }));
         }
         if (m.type === 'offline') { pending.current = null; setBusy(false); }
     });
@@ -254,7 +282,7 @@ export default function ChatSection({ t, nick, top, url }) {
         };
     }, [tool, size]);
 
-    const ready = state === 'open' && !busy && nick.length >= NICK_MIN && (text.trim() || inked);
+    const ready = state === 'open' && !busy && !cool && nick.length >= NICK_MIN && (text.trim() || inked);
     const submit = e => {
         e.preventDefault();
         if (!ready) return;
@@ -287,6 +315,7 @@ export default function ChatSection({ t, nick, top, url }) {
                                     <From cc={m.cc} lang={lang} t={t} />
                                     <span className="pixel text-[12px] leading-none" style={{ color: `hsl(${h} 60% 30%)` }}>{m.nick}</span>
                                 </span>
+                                {admin && <button type="button" onClick={() => remove(m.id)} aria-label={t('chat.remove')} title={t('chat.remove')} className="float-right flex h-[18px] w-[18px] items-center justify-center text-[#b3261e] hover:bg-[#fde8e6]"><FiTrash2 size={11} strokeWidth={2.5} aria-hidden="true" /></button>}
                                 <time dateTime={new Date(m.ts).toISOString()} className="num float-right px-1 text-[10px] font-bold text-muted">{clock(m.ts)}</time>
                                 {m.text}
                             </p>
@@ -328,6 +357,7 @@ export default function ChatSection({ t, nick, top, url }) {
                     {action(t('chat.send'), undefined, <FiSend size={14} strokeWidth={2.5} aria-hidden="true" />,
                         `h-[60px] ${ready ? 'border-[var(--ds-ink)] text-white [background:var(--ds-ink)] shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_0_rgb(0_0_0/0.15)]' : ''}`, 'submit', !ready)}
                     {action(t('chat.copy'), copy, <FiCopy size={12} strokeWidth={2.5} aria-hidden="true" />, 'h-[26px]', 'button', !messages.length)}
+                    {review && <a href={review} target="_blank" rel="noreferrer" aria-label={t('chat.review')} title={t('chat.review')} className="ds-btn h-[26px] w-6 px-0 text-[#b3261e]"><FiInbox size={12} strokeWidth={2.5} aria-hidden="true" /></a>}
                     {action(t('chat.clear'), () => { wipe(); setText(''); }, <FiTrash2 size={12} strokeWidth={2.5} aria-hidden="true" />, 'mt-auto h-[26px]', 'button', !inked && !text)}
                 </div>
             </form>

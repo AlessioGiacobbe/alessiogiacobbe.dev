@@ -7,6 +7,9 @@ import { HISTORY, MAX_FRAME, TTL, clientKey, parsePost } from './protocol.js';
 const CONN_BURST = 6, CONN_REFILL_MS = 2000;   // frames per connection: 6 at once, then one every 2 s; past that it's closed
 const POST_GAP_MS = 3000, POSTS_PER_MIN = 8;   // posts per client (all its connections): 3 s apart, 8 a minute
 const CONNS_PER_CLIENT = 8, MAX_CONNS = 256;    // open sockets per client (tabs, or people behind one NAT), and in the room
+const DUPE_MS = 600_000;                        // the same post again from the same IP within 10 min: refused
+const HELD_PER_IP = 3, HELD_MAX = 30;           // doodles waiting for approval: per IP, and in all (each one is a mail)
+const UA_MAX = 200;                             // user agent kept per message (the socket's attachment holds at most 2 KB)
 const DAY = 86_400_000;
 
 // A second opinion after the word list: Llama Guard 3 on Workers AI (binding AI) reads the name and the text. Unsafe in a
@@ -38,6 +41,7 @@ export async function unsafe(ai, text) {
 
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 const send = (ws, data) => { try { ws.send(JSON.stringify(data)); } catch {} };
+const PUBLIC = 'id, ts, nick, text, doodle, cc';   // what the room sends about a message (never ip, ua, held)
 
 export class ChatRoom extends DurableObject {
     constructor(ctx, env) {
@@ -45,8 +49,11 @@ export class ChatRoom extends DurableObject {
         this.sql = ctx.storage.sql;
         this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, nick TEXT NOT NULL, text TEXT NOT NULL, doodle TEXT);
             CREATE TABLE IF NOT EXISTS salt (day INTEGER NOT NULL, value TEXT NOT NULL);`);
-        // the sender's country (Cloudflare's, from the IP: never sent by the page), added after the first version
-        if (!this.sql.exec("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'cc'").toArray().length) this.sql.exec('ALTER TABLE messages ADD COLUMN cc TEXT');
+        // columns added after the first version: the sender's country (Cloudflare's, from the IP: never sent by the page);
+        // held (1: a doodle waiting for the admin's approval); the sender's IP and user agent (for the admin only, never sent
+        // to the room, gone with the message)
+        const have = new Set(this.sql.exec("SELECT name FROM pragma_table_info('messages')").toArray().map(r => r.name));
+        for (const col of ['cc TEXT', 'held INTEGER', 'ip TEXT', 'ua TEXT']) if (!have.has(col.split(' ')[0])) this.sql.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
         // the page's keepalive is answered without waking the room
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
         // ponytail: posts per client live in memory, so a hibernation (no events at all for ~10 s) forgets them: at worst
@@ -55,16 +62,17 @@ export class ChatRoom extends DurableObject {
     }
 
     async fetch(request) {
-        const client = await this.client(request.headers.get('CF-Connecting-IP') ?? '');
+        const ip = request.headers.get('CF-Connecting-IP') ?? '';
+        const client = await this.client(ip);
         if (this.ctx.getWebSockets(client).length >= CONNS_PER_CLIENT || this.ctx.getWebSockets().length >= MAX_CONNS) {
             return new Response('Too many connections', { status: 429 });
         }
         const { 0: socket, 1: server } = new WebSocketPair();
         this.ctx.acceptWebSocket(server, [client]);
         const cc = request.headers.get('X-Chat-Country')?.match(/^(?!XX|T1)[A-Z]{2}$/)?.[0] ?? null;   // XX unknown, T1 Tor
-        server.serializeAttachment({ client, cc, tokens: CONN_BURST, at: Date.now() });
+        server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), origin: request.headers.get('X-Chat-Origin'), tokens: CONN_BURST, at: Date.now() });
         this.prune();
-        send(server, { type: 'hello', cc, messages: this.sql.exec('SELECT id, ts, nick, text, doodle, cc FROM messages ORDER BY id').toArray() });
+        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL ORDER BY id`).toArray() });
         this.online();
         return new Response(null, { status: 101, webSocket: socket });
     }
@@ -86,12 +94,39 @@ export class ChatRoom extends DurableObject {
         const wait = this.wait(conn.client, now);
         if (wait) return send(ws, { type: 'error', code: 'rate', ref, retry: Math.ceil(wait / 1000) });
         // (the post already counts against the rate, so a refused one can't be retried at once)
+        // plain spam: the same post again from this IP, or doodles piling up unapproved (each one is a mail)
+        if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, post.doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
+        if (post.doodle) {
+            const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1', conn.ip).one();
+            if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'queue', ref });
+        }
         if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
 
-        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc) VALUES (?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc).one();
+        const held = post.doodle ? 1 : null;
+        const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, post.doodle, conn.cc, held, conn.ip, conn.ua).one();
         this.prune(now);
         const message = { id, ts: now, ...post, cc: conn.cc };
+        if (held) {   // a doodle waits for the admin (approved, it goes to everyone); its sender gets its own ack
+            send(ws, { type: 'held', ref });
+            this.ctx.waitUntil(this.notify(message, conn));
+            return;
+        }
         for (const other of this.ctx.getWebSockets()) send(other, other === ws ? { type: 'msg', message, ref } : { type: 'msg', message });
+    }
+
+    // a mail to the admin about a doodle waiting (binding EMAIL; vars CHAT_ADMIN_EMAIL, CHAT_FROM): who, and a link to the
+    // review page. Without them, or on an error, the doodle waits all the same (the page's admin mode links to the queue)
+    async notify(message, conn) {
+        const { EMAIL, CHAT_ADMIN_EMAIL, CHAT_FROM, CHAT_ADMIN_TOKEN } = this.env;
+        if (!EMAIL || !CHAT_ADMIN_EMAIL || !CHAT_FROM) return console.warn('chat: doodle held, no mail set up');
+        try {
+            const link = `${conn.origin}/api/chat?review=${message.id}&s=${await sign(CHAT_ADMIN_TOKEN, message.id)}`;
+            const who = `${message.nick} (${message.cc ?? '??'}, ${conn.ip}, ${conn.ua})`;
+            await EMAIL.send({ to: CHAT_ADMIN_EMAIL, from: { email: CHAT_FROM, name: 'Chat' }, subject: `Disegno da ${message.nick}`,
+                text: `Nuovo disegno in attesa da ${who}${message.text ? `: "${message.text}"` : ''}\n\nRivedi: ${link}\n` });
+        } catch (e) {
+            console.warn('chat mail failed:', e.message);
+        }
     }
 
     webSocketClose(ws) {
@@ -103,7 +138,17 @@ export class ChatRoom extends DurableObject {
         this.online(ws);
     }
 
-    // admin (handleChat checks the token): delete one message, or all of them
+    // admin (handleChat checks the token or the review page's signature): the doodles waiting, approve one, delete one, or all
+    pending() {
+        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua FROM messages WHERE held = 1 ORDER BY id`).toArray();
+    }
+
+    approve(id) {
+        const message = this.sql.exec(`UPDATE messages SET held = NULL WHERE id = ? AND held = 1 RETURNING ${PUBLIC}`, id).toArray()[0];
+        if (message) this.broadcast({ type: 'msg', message });
+        return message ? 1 : 0;
+    }
+
     remove(id) {
         const { rowsWritten } = this.sql.exec('DELETE FROM messages WHERE id = ?', id);
         this.broadcast({ type: 'delete', id });
@@ -140,7 +185,8 @@ export class ChatRoom extends DurableObject {
     }
 
     // who's who for the limits: a hash of the IP (or /64) with a random salt that's replaced every day, so the value
-    // can't be traced back after that. The IP itself is never stored, the hash only lives in memory and socket tags.
+    // can't be traced back after that. The hash only lives in memory and socket tags (the IP itself is kept per message,
+    // for the admin).
     async client(ip) {
         const day = Math.floor(Date.now() / DAY);
         if (this.salt?.day !== day) {
@@ -156,34 +202,77 @@ export class ChatRoom extends DurableObject {
     }
 }
 
-// Authorization: Bearer <CHAT_ADMIN_TOKEN>, compared in constant time. No token configured (or a short one): no admin.
-async function authorized(request, token) {
-    const given = request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
-    if (!token || token.length < 16 || !given) return false;
-    const [a, b] = await Promise.all([token, given].map(s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
-    return crypto.subtle.timingSafeEqual(a, b);
+// two secrets compared in constant time (through digests, so their lengths don't tell either)
+async function same(a, b) {
+    if (!a || !b) return false;
+    const [x, y] = await Promise.all([a, b].map(s => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+    return crypto.subtle.timingSafeEqual(x, y);
+}
+
+// Authorization: Bearer <CHAT_ADMIN_TOKEN>. No token configured (or a short one): no admin.
+const authorized = (request, token) => token?.length >= 16 && same(token, request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]);
+
+// the review page's signature: HMAC of a message's id with the token (id 0: the whole queue, for the page's admin mode).
+// In the admin's mail instead of the token itself; one of them opens the queue, each button carries its own message's
+export async function sign(token, id) {
+    if (!(token?.length >= 16)) return null;
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`review:${id}`)))).slice(0, 32);
+}
+const signed = async (env, id, s) => /^\d{1,15}$/.test(id ?? '') && same(await sign(env.CHAT_ADMIN_TOKEN, id), s);
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = ts => new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
+
+// GET ?review=<id>&s=<signature>: the doodles waiting, each with who sent it (country, IP, user agent) and two buttons
+async function review(env, room, origin) {
+    const rows = await room.pending();
+    const items = await Promise.all(rows.map(async m => {
+        const s = await sign(env.CHAT_ADMIN_TOKEN, m.id);
+        return `<li><b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}<br><small>${esc(m.ip)} · ${esc(m.ua)}</small>
+${m.text ? `<p>${esc(m.text)}</p>` : ''}<canvas width="128" height="96" data-d="${esc(m.doodle)}"></canvas>
+<form method="post" action="${origin}/api/chat?ok=${m.id}&amp;s=${s}"><button>Approva</button></form> <form method="post" action="${origin}/api/chat?no=${m.id}&amp;s=${s}"><button>Elimina</button></form></li>`;
+    }));
+    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Chat: in attesa (${rows.length})</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;margin:24px auto;max-width:560px;padding:0 16px}ol{padding:0}li{list-style:none;border:1px solid #ccc;border-radius:8px;padding:12px;margin:0 0 16px}
+canvas{display:block;width:256px;height:192px;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}</style>
+<h1>In attesa (${rows.length})</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente in attesa.</p>'}
+<script>for(const c of document.querySelectorAll('canvas')){const b=atob(c.dataset.d),x=c.getContext('2d'),i=x.createImageData(128,96);for(let p=0;p<128*96;p++)if(b.charCodeAt(p>>3)>>(7-(p&7))&1)i.data.set([51,56,63,255],p*4);x.putImageData(i,0,0)}</script>`;
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 }
 
 // The chat's one route (mount it at /api/chat):
-//   GET + Upgrade: websocket   join the room
-//   DELETE ?id=<n>             admin: delete message n
-//   DELETE                     admin: delete everything
+//   GET + Upgrade: websocket     join the room
+//   GET ?review=<n>&s=<sig>      admin (the mail's link, or id 0 from the page): the doodles waiting
+//   POST ?ok=<n>&s=<sig>         admin: approve message n (it goes to the room)
+//   POST ?no=<n>&s=<sig>         admin: delete message n
+//   DELETE ?id=<n>               admin: delete message n
+//   DELETE                       admin: delete everything
 export async function handleChat(request, env) {
     const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('lobby'));
+    const url = new URL(request.url), q = url.searchParams;
     if (request.method === 'GET') {
+        if (q.has('review')) return (await signed(env, q.get('review'), q.get('s'))) ? review(env, room, url.origin) : new Response('Unauthorized', { status: 401 });
         if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
-        // the room gets the visitor's country from here (set, so a client can't choose it)
+        // the room gets the visitor's country from here (set, so a client can't choose it), and the origin for the mail's link
         const headers = new Headers(request.headers);
         headers.set('X-Chat-Country', request.cf?.country ?? '');
+        headers.set('X-Chat-Origin', url.origin);
         return room.fetch(new Request(request, { headers }));
+    }
+    if (request.method === 'POST') {   // the review page's buttons (a form: a mail client's link preview can't trigger them)
+        const id = q.get('ok') ?? q.get('no');
+        if (!(await signed(env, id, q.get('s')))) return new Response('Unauthorized', { status: 401 });
+        await (q.has('ok') ? room.approve(Number(id)) : room.remove(Number(id)));
+        return Response.redirect(`${url.origin}/api/chat?review=${id}&s=${q.get('s')}`, 303);
     }
     if (request.method === 'DELETE') {
         if (!(await authorized(request, env.CHAT_ADMIN_TOKEN))) return new Response('Unauthorized', { status: 401 });
-        const id = new URL(request.url).searchParams.get('id');
+        const id = q.get('id');
         if (id !== null && !/^\d{1,15}$/.test(id)) return new Response('Bad id', { status: 400 });
         return Response.json({ deleted: id === null ? await room.clear() : await room.remove(Number(id)) });
     }
-    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, DELETE' } });
+    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, POST, DELETE' } });
 }
 
 // local dev only (wrangler.jsonc): the route alone. The site's Worker imports ChatRoom and handleChat instead.
