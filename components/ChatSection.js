@@ -4,7 +4,7 @@ import { FiCopy, FiInbox, FiSend, FiTrash2 } from 'react-icons/fi';
 import { LuEraser, LuPencil } from 'react-icons/lu';
 import useTranslation from '../i18n';
 import ScrollPane from './ScrollPane';
-import { DOODLE_W as W, DOODLE_H as H, HISTORY, MAX_POINTS, MAX_TEXT, NICK_MIN, TOP, bitmap, encodePoints, rasterize, trace } from '../chat/src/protocol.js';
+import { DOODLE_W as W, DOODLE_H as H, HISTORY, MAX_MS, MAX_POINTS, MAX_TEXT, NICK_MIN, TOP, bitmap, encodePoints, rasterize, trace } from '../chat/src/protocol.js';
 
 // The doodle chat: one shared room. On the top screen (`top`, an element the page gives) its history, newest at the
 // bottom, each message a ruled note with the sender's name and flag on a tab; here, the sheet: ruled, 128x96 pixels at
@@ -50,23 +50,47 @@ function paint(canvas, strokes, points) {
     ctx.putImageData(img, 0, 0);
 }
 
-// a message's doodle below its first line, at 1.5x, on the note's own ruling; `live` (one that has just arrived): drawn
-// there and then, stroke by stroke, at a pace that takes about a second
-function Doodle({ strokes, live, alt }) {
+// when each stroke was drawn, [start, end] in ms from the doodle's first: as recorded (a, m), or, for one without, a steady
+// pace with a pause between strokes
+const spans = strokes => {
+    let end = 0;
+    return strokes.map(s => {
+        const start = s.a !== undefined ? s.a : end + 150;
+        end = s.a !== undefined ? s.a + s.m : start + (s.p.length / 3) * 6;
+        return [start, end];
+    });
+};
+const REPLAY_MAX = 6000;   // a doodle that took longer is replayed faster
+const replayMs = strokes => Math.max(300, Math.min(REPLAY_MAX, spans(strokes).at(-1)?.[1] ?? 0));
+// the points drawn `at` ms into the doodle
+const drawnBy = (strokes, times, at) => {
+    let n = 0;
+    for (let i = 0; i < strokes.length; i++) {
+        const [start, end] = times[i], pts = strokes[i].p.length / 3;
+        if (at >= end) { n += pts; continue; }
+        if (at > start) n += Math.ceil((pts * (at - start)) / (end - start));
+        break;
+    }
+    return n;
+};
+
+// a message's doodle below its first line, at 1.5x, on the note's own ruling; `live` (one that has just arrived, or one of
+// the last on connect): drawn there and then, as it was drawn (at most REPLAY_MAX, faster if it took longer), after `delay` ms
+function Doodle({ strokes, live, delay = 0, alt }) {
     const ref = useRef(null);
     useEffect(() => {
-        const el = ref.current, total = strokes.reduce((n, s) => n + s.p.length / 3, 0);
+        const el = ref.current;
         if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches) return paint(el, strokes);
-        const ms = Math.min(2000, Math.max(400, total * 6)), t0 = performance.now();
+        const times = spans(strokes), total = times.at(-1)[1], ms = replayMs(strokes), t0 = performance.now() + delay;
         let raf;
         const tick = now => {
-            const done = Math.min(1, (now - t0) / ms);
-            paint(el, strokes, Math.ceil(total * done));
+            const done = Math.max(0, Math.min(1, (now - t0) / ms));
+            paint(el, strokes, done ? drawnBy(strokes, times, done * total) : 0);
             if (done < 1) raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(raf);
-    }, [strokes, live]);
+    }, [strokes, live, delay]);
     return <canvas ref={ref} width={W} height={H - TOP} role="img" aria-label={alt} className="block h-[126px] w-[192px] [image-rendering:pixelated]" />;
 }
 
@@ -134,8 +158,8 @@ export default function ChatSection({ t, nick, top, url }) {
     const [rainbow, setRainbow] = useState(false);   // the pen, tapped again
     const [inked, setInked] = useState(false);
     const [busy, setBusy] = useState(false);      // a post is out, waiting for the room
-    const pending = useRef(null), mine = useRef(new Set()), strokes = useRef([]);   // the sheet's strokes
-    const fresh = useRef(new Set());   // messages that arrived while here (not the history on connect, not yours): their doodles are drawn live
+    const pending = useRef(null), mine = useRef(new Set()), strokes = useRef([]), origin = useRef(null);   // the sheet's strokes, and when its doodle began
+    const fresh = useRef(new Map());   // doodles drawn live, id -> delay: those that arrive while here (not yours), and the last few on connect, one after another
     const canvas = useRef(null), list = useRef(null), stick = useRef(true);
     const arrived = useRef(false);   // the history's last change is a new message (not the history on connect, a delete)
     const lastShown = useRef('');   // the notice's text, kept while it fades out
@@ -177,6 +201,7 @@ export default function ChatSection({ t, nick, top, url }) {
 
     const wipe = () => {
         strokes.current = [];
+        origin.current = null;
         paint(canvas.current, []);
         setInked(false);
     };
@@ -185,6 +210,7 @@ export default function ChatSection({ t, nick, top, url }) {
     const lift = () => {
         const el = canvas.current;
         strokes.current = [];
+        origin.current = null;
         setInked(false);
         if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return paint(el, []);
         const a = el.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-24px)', opacity: 0 }],
@@ -199,6 +225,7 @@ export default function ChatSection({ t, nick, top, url }) {
         const last = messages.at(-1), el = canvas.current;
         if (!last) return;
         strokes.current = [...(last.doodle ?? [])];
+        origin.current = null;
         paint(el, strokes.current);
         setInked(!!last.doodle);
         setText(last.text);
@@ -219,7 +246,12 @@ export default function ChatSection({ t, nick, top, url }) {
     };
 
     const [state, send] = useRoom(url, m => {
-        if (m.type === 'hello') { stick.current = true; setMessages(m.messages); }
+        if (m.type === 'hello') {
+            stick.current = true;
+            let delay = 0;
+            for (const x of m.messages.filter(x => x.doodle).slice(-3)) { fresh.current.set(x.id, delay); delay += replayMs(x.doodle) + 400; }
+            setMessages(m.messages);
+        }
         if (m.type === 'msg') {
             arrived.current = true;
             const { message } = m;
@@ -227,7 +259,7 @@ export default function ChatSection({ t, nick, top, url }) {
                 mine.current.add(message.id);
                 sent();
             } else if (!mine.current.has(message.id)) {
-                fresh.current.add(message.id);
+                fresh.current.set(message.id, 0);
                 setSaid(message.text ? t('chat.said', { nick: message.nick, text: message.text }) : t('chat.doodle_by', { nick: message.nick }));
             }
             // (a doodle of yours comes again once approved: it's already there)
@@ -272,13 +304,14 @@ export default function ChatSection({ t, nick, top, url }) {
         ol.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' });   // --ease-in-out: the whole list moves
     }, [messages, top]);
 
-    // drawing: a press starts a stroke (the tool, its nib, ink or rainbow), each move adds a point and draws the new piece
-    // straight onto the sheet (`trace` keeps the rainbow's hue going); the pen stops when the sheet holds MAX_POINTS.
+    // drawing: a press starts a stroke (the tool, its nib, ink or rainbow, when it started after the doodle's first), each move
+    // adds a point and draws the new piece straight onto the sheet (`trace` keeps the rainbow's hue going), the release
+    // records how long it took; the pen stops when the sheet holds MAX_POINTS.
     // offsetX/Y are in the canvas' own box (through the console's 3D transform) but in zoomed pixels, while offsetWidth
     // isn't: Handheld zooms the screen, so the size is scaled by the zoom of the canvas and its ancestors
     useEffect(() => {
         const el = canvas.current, ctx = el.getContext('2d');
-        let box = [W, H], cur = null, pts = [], k = 0;   // the stroke in progress, its points, where its hue is
+        let box = [W, H], cur = null, pts = [], k = 0, began = 0;   // the stroke in progress, its points, where its hue is, when it began
         const at = e => [Math.min(W - 1, Math.max(0, Math.floor((e.offsetX * W) / box[0]))), Math.min(H - 1, Math.max(0, Math.floor((e.offsetY * H) / box[1])))];
         const add = e => {
             const [x, y] = at(e), last = pts.at(-1);
@@ -297,7 +330,10 @@ export default function ChatSection({ t, nick, top, url }) {
             let zoom = 1;
             for (let node = el; node; node = node.parentElement) zoom *= parseFloat(getComputedStyle(node).zoom) || 1;
             box = [el.offsetWidth * zoom, el.offsetHeight * zoom];
-            cur = { t: tool === 'pen' ? 'p' : 'e', s: SIZES[tool][size], c: tool === 'pen' && rainbow ? 'r' : 'i', p: '' };
+            // the doodle's clock starts with its first stroke (copied strokes count: a new one comes after their end)
+            began = performance.now();
+            if (!strokes.current.length || origin.current === null) origin.current = began - Math.max(0, ...strokes.current.map(s => (s.a ?? 0) + (s.m ?? 0)));
+            cur = { t: tool === 'pen' ? 'p' : 'e', s: SIZES[tool][size], c: tool === 'pen' && rainbow ? 'r' : 'i', p: '', a: Math.min(MAX_MS, Math.round(began - origin.current)), m: 0 };
             pts = [];
             k = 0;
             strokes.current.push(cur);
@@ -307,6 +343,7 @@ export default function ChatSection({ t, nick, top, url }) {
         const up = () => {
             if (!cur) return;
             if (!pts.length) strokes.current.pop();
+            cur.m = Math.min(MAX_MS, Math.round(performance.now() - began));
             cur = null;
             setInked(bitmap(strokes.current).some(Boolean));
         };
@@ -359,7 +396,7 @@ export default function ChatSection({ t, nick, top, url }) {
                                 <time dateTime={new Date(m.ts).toISOString()} className="num float-right px-1 text-[10px] font-bold text-muted">{clock(m.ts)}</time>
                                 {m.text}
                             </p>
-                            {m.doodle && <Doodle strokes={m.doodle} live={fresh.current.has(m.id)} alt={t('chat.doodle_by', { nick: m.nick })} />}
+                            {m.doodle && <Doodle strokes={m.doodle} live={fresh.current.has(m.id)} delay={fresh.current.get(m.id)} alt={t('chat.doodle_by', { nick: m.nick })} />}
                         </li>
                     );
                 })}

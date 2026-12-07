@@ -3,13 +3,16 @@
 
 // A doodle is the strokes that drew it, in order: [{t, s, c, p}, ...]. t: 'p' pen | 'e' eraser; s: the nib, 1 2 4 8 pixels
 // (the pen 1-2, the eraser 4-8); c: 'i' ink | 'r' rainbow (the pen only); p: the points, each x (0-127) and y (0-95) packed
-// in 14 bits as three base64 characters. The page and the room draw it the same way (`trace`): a stroke stamps its nib along
-// the lines between its points, below the sheet's first line (TOP), the hue turning as it goes when it's rainbow
+// in 14 bits as three base64 characters; a (optional, with m): when the stroke started, ms after the doodle's first, and m
+// how long it took, so it can be replayed at its own pace. The page and the room draw it the same way (`trace`): a stroke
+// stamps its nib along the lines between its points, below the sheet's first line (TOP), the hue turning as it goes when
+// it's rainbow
 export const DOODLE_W = 128;
 export const DOODLE_H = 96;
 export const TOP = 12;                  // the sheet's first line is for text: rows 0-11 aren't drawn on
 export const MAX_STROKES = 256;
 export const MAX_POINTS = 4000;         // in all (the page stops the pen there)
+export const MAX_MS = 60_000;           // a stroke's start and length, at most
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 export const encodePoints = pts => pts.map(([x, y]) => { const v = (x << 7) | y; return B64[v >> 12] + B64[(v >> 6) & 63] + B64[v & 63]; }).join('');
 export function decodePoints(s) {
@@ -79,8 +82,8 @@ export function bitmap(strokes) {
 }
 
 const POINTS_RE = /^[A-Za-z0-9+/]+$/;
-// the strokes as sent, checked and trimmed to {t, s, c, p}: null for no doodle (none sent, or nothing left drawn),
-// undefined for an invalid one
+// the strokes as sent, checked and trimmed to {t, s, c, p} (and a, m when both are there and make sense): null for no
+// doodle (none sent, or nothing left drawn), undefined for an invalid one
 export function parseDoodle(d) {
     if (d === null || d === undefined) return null;
     if (!Array.isArray(d) || d.length > MAX_STROKES) return undefined;
@@ -91,7 +94,8 @@ export function parseDoodle(d) {
             || typeof s.p !== 'string' || !s.p.length || s.p.length % 3 || !POINTS_RE.test(s.p)) return undefined;
         points += s.p.length / 3;
         if (points > MAX_POINTS || decodePoints(s.p).some(([x, y]) => x >= DOODLE_W || y >= DOODLE_H)) return undefined;
-        strokes.push({ t: s.t, s: s.s, c: s.c, p: s.p });
+        const timed = Number.isInteger(s.a) && Number.isInteger(s.m) && s.a >= 0 && s.a <= MAX_MS && s.m >= 0 && s.m <= MAX_MS;
+        strokes.push(timed ? { t: s.t, s: s.s, c: s.c, p: s.p, a: s.a, m: s.m } : { t: s.t, s: s.s, c: s.c, p: s.p });
     }
     return strokes.length && bitmap(strokes).some(Boolean) ? strokes : null;
 }
