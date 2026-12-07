@@ -2,8 +2,8 @@
 
 One shared room where visitors post a short line of text and/or a small 1-bit doodle. A Cloudflare Durable Object
 keeps the history (SQLite storage) and the sockets (WebSocket Hibernation API); `components/ChatSection.js` is the
-view for the bottom screen. A doodle waits for the admin's approval (a mail with a link to the review page) before the others
-see it; its sender sees it as posted all along.
+view for the bottom screen. A doodle is looked at by a vision model before the others see it; its sender sees it as posted
+all along, and a refused one stays that way (a review page for the admin).
 
 | file | what |
 | --- | --- |
@@ -41,10 +41,11 @@ Room to client:
 ```js
 { type: 'hello', cc, messages: [message, ...] }   // on connect: your country (or null), the history, oldest first
 { type: 'msg', message, ref? }                 // a new message to everyone; `ref` only to its sender (the ack). A doodle: to its sender's
-                                               // sockets only, then to everyone once approved (the sender gets it again: same id)
+                                               // sockets first, then to everyone once the model (or the admin) lets it through (the sender
+                                               // gets it again: same id)
 { type: 'online', n }                          // open sockets, on every join and leave
 { type: 'error', code, ref, retry? }           // to the sender: 'rate' (retry: seconds) | 'nick' | 'empty' | 'rude' (word list, src/protocol.js) |
-                                               // 'dupe' (the same post again) | 'queue' (doodles waiting already) | 'invalid'
+                                               // 'dupe' (the same post again) | 'invalid'
 { type: 'delete', id } / { type: 'clear' }     // admin actions
 // message = { id, ts (ms), nick, text, doodle, cc }; ids only grow. cc: the sender's country, ISO 3166 alpha-2
 // (Cloudflare's, from the IP, added by handleChat), or null
@@ -72,12 +73,11 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
   Posts per client are counted in memory: a hibernation (no events at all for ~10 s) forgets them, so one client can
   get at most about twice the per-minute limit.
 - The same post (text and doodle) again from the same IP within 10 minutes: `error: 'dupe'`.
-- Doodles waiting for approval: at most 3 per IP and 30 in all (`error: 'queue'`): each one is a mail.
-- History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles waiting included; on
-  connect you get the approved ones and your own IP's waiting ones).
+- Doodles kept back: at most 3 per IP and 30 in all; past that `error: 'rate'` (60 s), which doesn't say why.
+- History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles kept back included; on
+  connect you get the ones let through and your own IP's kept-back ones).
 - Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare), IP and user
-  agent (for the admin only: in the mail and on the review page, never sent to the room; gone with the message), and
-  whether it's waiting for approval.
+  agent (for the admin only, on the review page: never sent to the room; gone with the message), and whether it's kept back.
 
 ## Admin
 
@@ -92,15 +92,16 @@ curl -X DELETE -H "Authorization: Bearer $CHAT_ADMIN_TOKEN" 'https://www.alessio
 
 Message ids are in the socket's frames (devtools, Network, WS, `hello` / `msg`).
 
-**Approval.** A post with a doodle is stored `held` and sent only to its sender's sockets (and in the `hello` of that IP's
-connections), so it looks posted to them and nobody else sees it; deleting it tells nobody. The room mails the admin
-(binding `EMAIL`, Cloudflare Email Sending, enabled on the domain with `npx wrangler email sending enable alessiogiacobbe.dev`;
-vars `CHAT_ADMIN_EMAIL`, `CHAT_FROM` in the site's `wrangler.jsonc`): who (nick, country, IP, user agent), the text, and a
-link to the review page, `GET /api/chat?review=<id>&s=<sig>`, which lists every doodle waiting with Approve / Delete
-buttons (forms: `POST ?ok=<id>&s=<sig>` approves and broadcasts it as a `msg`, `POST ?no=<id>&s=<sig>` deletes). `sig` is
-HMAC-SHA256 of `review:<id>` with the admin token, cut to 32 hex characters: the mail never carries the token, and each link
-only works for its own message (id 0 opens the whole queue: the page's admin mode links to it). No mail set up, or a send
-error: the doodle waits all the same.
+**Doodles.** A post with a doodle is stored `held` and sent only to its sender's sockets (and in the `hello` of that IP's
+connections), so it looks posted to them. Then Gemma 4 on Workers AI (`@cf/google/gemma-4-26b-a4b-it`, the doodle as a PNG,
+thinking off: about a second, 3.5 neurons, `unsafeDoodle` in `src/chat.js`) looks at it: SAFE and it's approved, a `msg` to
+everyone; UNSAFE, or no answer (no binding, error, 15 s), and it stays `held`: nobody else ever sees it, deleting it tells
+nobody. The review page, `GET /api/chat?review=<id>&s=<sig>`, lists every doodle kept back with who sent it (nick, country,
+IP, user agent) and Approve / Delete buttons (forms: `POST ?ok=<id>&s=<sig>` approves and broadcasts it as a `msg`,
+`POST ?no=<id>&s=<sig>` deletes). `sig` is HMAC-SHA256 of `review:<id>` with the admin token, cut to 32 hex characters: a
+link works for its own message only and never carries the token; id 0 opens the whole queue (the page's admin mode links
+to it). Cost: 10,000 neurons a day are free on Workers Free, then $0.011 per 1,000: about 2,800 doodles a day free, then
+4 cents a thousand.
 
 From the site: open `https://www.alessiogiacobbe.dev/#admin=<token>` once on a device and the token is kept there (`ds-chat-admin` in
 localStorage, taken off the URL); every message in the chat then has a delete button, and a tray button opens the review
@@ -162,7 +163,7 @@ page. A refused token is forgotten.
 
 - **Moderation.** Names and text go through a word list (`rude` in `src/protocol.js`, Italian and English), then Llama Guard 3
   on Workers AI (`unsafe` in `src/chat.js`, binding `AI` in the site's `wrangler.jsonc`; ~0.2 s, ~400 tokens a post, the free
-  10,000 neurons a day cover ~550 posts). Doodles aren't checked by either: they wait for the admin instead (above). The post is given to it as an assistant's reply, or it reads threats between
+  10,000 neurons a day cover ~550 posts). Doodles go to Gemma 4 instead (above). The post is given to it as an assistant's reply, or it reads threats between
   people as safe; it's weaker in Italian, so plain Italian threats are in the word list. Ignored categories: specialised
   advice, IP, elections, code. A model error, a timeout (2.5 s) or a used-up allowance lets the post through (fail open).
   Links aren't clickable. Left: an IP ban list; Turnstile on connect (a third-party script, so it was left out).
