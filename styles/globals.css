@@ -58,7 +58,7 @@
   }
   /* under something opaque (the room drawn by the scene, the fireworks' table) it isn't drawn: it would move and be masked
      every frame for nothing. Hidden once that has faded in, shown again at once (pages/index.js sets `covered`) */
-  .covered body::before { visibility: hidden; transition: visibility 0s 1.6s; }
+  .covered body::before { visibility: hidden; animation-play-state: paused; transition: visibility 0s 1.6s; }
   /* iOS: the scene runs under Safari's bars (`edge` and --edge-h from index.html; Handheld keeps the page scrolled), and
      so do the room's grid, the grain and the vignette. The body is their box and clips them: anything reaching above the
      page's top (the grid and the grain overhang) and Safari won't show the page under its top bar */

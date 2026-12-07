@@ -1043,7 +1043,14 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 e.preventDefault();
                 e.stopPropagation();
             };
+            // at rest it draws 30 frames a second: nothing pressed, moved or changed for STILL ms, nothing on its way (the
+            // entrance, a card going in, a drag, the head talking, the move to /fireworks). Its float and the room's waves
+            // are slow enough; the next move or change brings it back to 60 at once
+            const STILL = 3000, born = performance.now();
+            let stirred = born, props = [];
+            const stir = () => { stirred = performance.now(); };
             window.addEventListener('pointermove', onMove);
+            for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'ds-press']) window.addEventListener(type, stir, { passive: true });
             window.addEventListener('pointerdown', onDown, true);
             window.addEventListener('pointerup', onUp);
             window.addEventListener('pointercancel', onUp);
@@ -1126,16 +1133,20 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
             const tick = now => {
                 raf = requestAnimationFrame(tick);
                 if (live.current.paused) return;   // covered by the page (/fireworks): nothing to draw
-                // about 60 frames a second at most: on a 120 Hz screen every other refresh (its motion is slow: twice the
-                // frames would only double the work)
-                if (now - last < 10) return;
-                const { open, talking, working } = live.current;
+                const { open, talking, working } = live.current, L = live.current;
+                const watched = [open, working, L.card, L.chatting, L.browsing, L.shellIndex, L.backdrop, talking];
+                if (watched.some((v, i) => v !== props[i])) { props = watched; stirred = now; }
+                const fw = glide.at(now);
+                const still = now - stirred > STILL && now - born > 6000 && spin === 1 && !phase && !grab && !swipe && !talking && (fw === 0 || fw === 1);
+                // about 60 frames a second at most (on a 120 Hz screen every other refresh: twice that would only double
+                // the work), 30 at rest
+                if (now - last < (still ? 28 : 10)) return;
                 const gap = now - last;
                 dt = Math.min(0.05, gap / 1000);
                 last = now;
-                govern(now, gap);
+                // (the adaptive quality only counts frames when it isn't resting at 30 on purpose)
+                if (still) { frames = 0; since = now; } else govern(now, gap);
                 // on its way to /fireworks (or back from there): everything goes up out of the window, the backdrop turns cream
-                const fw = glide.at(now);
                 camera.position.y = eyeY - (motion ? fw : 0) * strip;
                 blit.material.uniforms.cream.value = fw;
 
@@ -1529,6 +1540,7 @@ export default function Handheld({ top, bottom, open, talking, shells, shellName
                 observer.disconnect();
                 window.removeEventListener('resize', resize);
                 window.removeEventListener('pointermove', onMove);
+                for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'ds-press']) window.removeEventListener(type, stir);
                 window.removeEventListener('pointerdown', onDown, true);
                 window.removeEventListener('pointerup', onUp);
                 window.removeEventListener('pointercancel', onUp);

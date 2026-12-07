@@ -374,12 +374,20 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
             el.addEventListener('pointerleave', onLeave);
             el.addEventListener('wheel', onWheel, { passive: false });
             window.addEventListener('keydown', onKey);
+            // at rest (nothing pressed, moved or turned for 3 s, nothing on its way) it draws 30 frames a second, as Handheld
+            let stirred = performance.now();
+            const stir = () => { stirred = performance.now(); };
+            for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.addEventListener(type, stir, { passive: true });
 
             let raf = 0, running = false, last = 0, shown = null, arrived = false, creamAt = -1;
             const spring = (x, v, goal, k, c, dt) => { v += ((goal - x) * k - v * c) * dt; return [x + v * dt, v]; };
             const tick = now => {
                 raf = requestAnimationFrame(tick);
-                if (now - last < 10) return;   // about 60 frames a second at most (every other refresh at 120 Hz), as Handheld
+                // about 60 frames a second at most (every other refresh at 120 Hz), 30 at rest, as Handheld
+                const m = glide.at(now), still = now - stirred > 3000 && !held && !showing && !gone.length && !drag
+                    && Math.abs(vel.x) + Math.abs(vel.y) < 5 && Math.abs(pend.x) + Math.abs(pend.y) < 1 && (m === 0 || m === 1)
+                    && (dark === 0 || dark === 1) && (blurred === 0 || blurred === 1);
+                if (now - last < (still ? 28 : 10)) return;
                 const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)), time = (clock = now / 1000);
                 last = now;
                 const { open } = live.current;
@@ -635,6 +643,7 @@ export default function Fireworks({ open, onShown, onClose, onFail }) {
                 observer.disconnect();
                 removeEventListener('scroll', resize);
                 window.removeEventListener('keydown', onKey);
+                for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) window.removeEventListener(type, stir);
                 for (const pack of packs) { pack.geometry.dispose(); pack.texture.dispose(); }
                 for (const item of [...items.values(), ...spare]) { item.mesh.material.dispose(); item.shadow.material.dispose(); }
                 for (const mesh of [held?.mesh, ...[...pile, ...gone].flatMap(entry => [entry.mesh, entry.shadow])]) mesh?.material.dispose();
