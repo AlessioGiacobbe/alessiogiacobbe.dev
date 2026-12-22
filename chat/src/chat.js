@@ -2,7 +2,7 @@
 // SQLite storage and the visitors' WebSockets (hibernation API: an idle room costs nothing), and `handleChat`, the
 // route in front of it. Mount both in the site's Worker: see README.md. Limits and the wire format: protocol.js.
 import { DurableObject } from 'cloudflare:workers';
-import { DOODLE_H, DOODLE_W, HISTORY, MAX_FRAME, TTL, bitmap, clientKey, parsePost } from './protocol.js';
+import { DOODLE_H, DOODLE_W, HISTORY, MAX_FRAME, bitmap, clientKey, parsePost } from './protocol.js';
 
 const CONN_BURST = 6, CONN_REFILL_MS = 2000;   // frames per connection: 6 at once, then one every 2 s; past that it's closed
 const POST_GAP_MS = 3000, POSTS_PER_MIN = 8;   // posts per client (all its connections): 3 s apart, 8 a minute
@@ -10,6 +10,7 @@ const CONNS_PER_CLIENT = 8, MAX_CONNS = 256;    // open sockets per client (tabs
 const DUPE_MS = 600_000;                        // the same post again from the same IP within 10 min: refused
 const HELD_PER_IP = 3, HELD_MAX = 30;           // doodles kept back: per IP, and in all (a flood of them would fill the queue)
 const UA_MAX = 200;                             // user agent kept per message (the socket's attachment holds at most 2 KB)
+const HELD_MS = 7 * 86_400_000;                 // (the ones that count: from the last week, as they're kept for good)
 const REVIEWED = 200;                           // messages on the review page
 const DAY = 86_400_000;
 
@@ -135,7 +136,6 @@ export class ChatRoom extends DurableObject {
         this.ctx.acceptWebSocket(server, [client]);
         const cc = request.headers.get('X-Chat-Country')?.match(/^(?!XX|T1)[A-Z]{2}$/)?.[0] ?? null;   // XX unknown, T1 Tor
         server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), tokens: CONN_BURST, at: Date.now() });
-        this.prune();
         // the history: what's approved, plus this IP's own doodles still waiting (its sender sees them as posted)
         send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id DESC LIMIT ?`, ip, HISTORY).toArray().reverse().map(thaw) });
         this.online();
@@ -163,14 +163,13 @@ export class ChatRoom extends DurableObject {
         const doodle = post.doodle && JSON.stringify(post.doodle);
         if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
         if (post.doodle) {
-            const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1 AND ts > ?', conn.ip, now - TTL).one();
+            const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1 AND ts > ?', conn.ip, now - HELD_MS).one();
             if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'rate', ref, retry: 60 });
         }
         if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
 
         const held = post.doodle ? 1 : null;
         const { id } = this.sql.exec('INSERT INTO messages (ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', now, post.nick, post.text, doodle, conn.cc, held, conn.ip, conn.ua).one();
-        this.prune(now);
         const message = { id, ts: now, ...post, cc: conn.cc };
         if (held) {   // a doodle: its sender (every socket of that client) sees it as posted at once; the model looks at it, and if it's
             // fine it goes to everyone (the sender again: same id). Refused, or no answer: it stays back, for the admin's review page
@@ -223,11 +222,8 @@ export class ChatRoom extends DurableObject {
         this.broadcast({ type: 'online', n: this.ctx.getWebSockets().filter(ws => ws !== leaving).length });
     }
 
-    // messages stay for good; who sent them (IP, user agent) is forgotten after TTL
+    // (messages stay for good, with who sent them)
     // ponytail: nothing caps the table. The posting limits keep it slow to fill 5 GB: cap it by count if it ever grows
-    prune(now = Date.now()) {
-        this.sql.exec('UPDATE messages SET ip = NULL, ua = NULL WHERE ts < ? AND (ip IS NOT NULL OR ua IS NOT NULL)', now - TTL);
-    }
 
     // point-in-time recovery (pastOf): from its next start the room is as it was at `to` (a time or a bookmark); returns the
     // bookmark that undoes it
@@ -240,11 +236,11 @@ export class ChatRoom extends DurableObject {
         this.ctx.abort('rewind');
     }
 
-    // messages from the past, back where they were (one still here is left alone)
+    // messages from the past, back where they were (one still here only gets its sender back, if that was forgotten)
     putBack(rows) {
         let n = 0;
-        for (const m of rows) n += this.sql.exec('INSERT OR IGNORE INTO messages (id, ts, nick, text, doodle, cc, held) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
-            m.id, m.ts, m.nick, m.text, m.doodle && JSON.stringify(m.doodle), m.cc, m.held ? 1 : null).toArray().length;
+        for (const m of rows) n += this.sql.exec('INSERT INTO messages (id, ts, nick, text, doodle, cc, held, ip, ua) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET ip = excluded.ip, ua = excluded.ua WHERE ip IS NULL RETURNING id',
+            m.id, m.ts, m.nick, m.text, m.doodle && JSON.stringify(m.doodle), m.cc, m.held ? 1 : null, m.ip ?? null, m.ua ?? null).toArray().length;
         return n;
     }
 
@@ -314,13 +310,13 @@ export async function pastOf(room, at) {
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = ts => new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 
-// POST ?past=0&s= (from the review page): a day's messages, at noon UTC, that aren't in the room now, to pick the ones to put back
+// POST ?past=0&s= (from the review page): a day's messages, at noon UTC, that aren't in the room now (or have lost their sender), to pick the ones to put back
 async function past(env, room, day, s) {
     const at = Date.parse(`${day}T12:00:00Z`);
     if (!(at < Date.now() && at > Date.now() - 30 * DAY)) return new Response('Un giorno degli ultimi 30', { status: 400 });
-    const here = new Set((await room().everything()).map(m => m.id));
+    const here = new Set((await room().everything()).filter(m => m.ip).map(m => m.id));
     const rows = (await pastOf(room, at)).filter(m => !here.has(m.id));
-    const items = await Promise.all(rows.map(async ({ ip, ua, ...m }) => `<li class="${m.held ? 'held' : ''}"><label><input type="checkbox" name="m" value="${esc(JSON.stringify(m))}"> <b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}${m.held ? ' · <em>trattenuto</em>' : ''}
+    const items = await Promise.all(rows.map(async m => `<li class="${m.held ? 'held' : ''}"><label><input type="checkbox" name="m" value="${esc(JSON.stringify(m))}"> <b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}${m.held ? ' · <em>trattenuto</em>' : ''}<br><small>${esc(m.ip)} · ${esc(m.ua)}</small>
 ${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<img src="data:image/png;base64,${(await doodlePng(bitmap(m.doodle))).toBase64()}" width="256" height="192" alt="">` : ''}</label></li>`));
     return page(`Chat: ${day}`, `<h1>Com'era il ${esc(day)}</h1>${rows.length ? `<form method="post" action="/api/chat?back=0&amp;s=${esc(s)}"><ol>${items.join('')}</ol><button>Ripristina i selezionati</button></form>` : '<p>Niente che non ci sia già.</p>'}`);
 }

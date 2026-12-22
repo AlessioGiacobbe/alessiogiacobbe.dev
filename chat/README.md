@@ -79,9 +79,8 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
   Posts per client are counted in memory: a hibernation (no events at all for ~10 s) forgets them, so one client can
   get at most about twice the per-minute limit.
 - The same post (text and doodle) again from the same IP within 10 minutes: `error: 'dupe'`.
-- Doodles kept back: at most 3 per IP and 30 in all; past that `error: 'rate'` (60 s), which doesn't say why.
-- History: messages are kept for good; on connect you get the last 100 let through (and your own IP's kept-back ones). A
-  sender's IP and user agent are forgotten after 7 days, on the next connect or post.
+- Doodles kept back: at most 3 per IP and 30 in all from the last 7 days; past that `error: 'rate'` (60 s), which doesn't say why.
+- History: messages are kept for good; on connect you get the last 100 let through (and your own IP's kept-back ones).
 - Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare), IP and user
   agent (for the admin only, on the review page, for every message: never sent to the room; gone with the message), and
   whether it's kept back.
@@ -183,9 +182,8 @@ page. A refused token is forgotten.
   sites embedding the room (not scripts); it needs a list that includes the local dev origins.
 - **Workers Free plan** (Durable Objects, per day, reset 00:00 UTC): 100,000 requests (each connect is one; incoming
   frames count 20:1; the ping auto-response isn't billed), 13,000 GB-s of duration (an idle hibernated room costs none),
-  5M rows read, 100k rows written, 5 GB stored. A connect reads up to ~300 rows (prune + history); a post writes 1-2.
+  5M rows read, 100k rows written, 5 GB stored. A connect reads up to ~300 rows (history); a post writes 1-2.
   The Worker's own 100,000 requests/day are shared with the site, which runs the Worker first on every request. Past a
   limit, calls fail until the reset: the page shows "Offline, retrying…".
-- **Retention.** For good, with no cap (5 GB on the Free plan). IPs and user agents go after 7 days, but only when someone
-  connects or posts: with no visitors they stay on disk (an alarm would clear them on time).
+- **Retention.** For good, senders' IPs and user agents included, with no cap (5 GB on the Free plan). Deleting a message deletes them.
 - **CGNAT.** Per-client limits are per IP, so people behind one carrier NAT share them (8 sockets, 8 posts a minute).
