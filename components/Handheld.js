@@ -997,6 +997,10 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     { icon: 'rust', shape: 'clear', fg: '#1d1d1d' },
                     { icon: 'next', shape: 'clear', fg: '#111111' },
                     { icon: 'kubernetes', shape: 'clear', fg: '#326ce5' },
+                    { icon: 'node', shape: 'clear', fg: '#5fa04e' },
+                    { icon: 'swift', shape: 'clear', fg: '#f05138' },
+                    { icon: 'rabbitmq', shape: 'clear', fg: '#ff6600' },
+                    { icon: 'cloudflare', shape: 'clear', fg: '#f38020' },
                     { icon: 'ship', shape: 'circle', bg: '#ffc833', fg: '#1d1d1d', turn: Math.PI / 4 },   // Gravity Swinger, a Playdate game
                     { icon: 'itch', shape: 'clear', fg: '#fa5c5c' },
                     { icon: 'github', shape: 'clear', fg: '#1f2328' },
