@@ -3,7 +3,7 @@ import useTranslation from '../i18n';
 import { sectionsItems } from '../contents/home';
 import TopicIcon from './TopicIcon';
 
-const LINK_LABELS = {
+export const LINK_LABELS = {
     github: 'GitHub',
     googlePlay: 'Google Play',
     appStore: 'App Store',

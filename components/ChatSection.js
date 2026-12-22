@@ -50,13 +50,17 @@ function paint(canvas, strokes, points) {
     ctx.putImageData(img, 0, 0);
 }
 
-// when each stroke was drawn, [start, end] in ms from the doodle's first: as recorded (a, m), or, for one without, a steady
-// pace with a pause between strokes
+// when each stroke was drawn, [start, end] in ms from the doodle's first: as recorded (a, m), but no pause between two
+// strokes longer than GAP (a doodle left half done for a minute doesn't stand still that long); for one without, a
+// steady pace with a pause between strokes
+const GAP = 400;
 const spans = strokes => {
-    let end = 0;
+    let end = 0, was = 0;   // where the last stroke ended: replayed, and as recorded
     return strokes.map(s => {
-        const start = s.a !== undefined ? s.a : end + 150;
-        end = s.a !== undefined ? s.a + s.m : start + (s.p.length / 3) * 6;
+        const rec = s.a !== undefined;
+        const start = end + (rec ? Math.min(GAP, Math.max(0, s.a - was)) : 150);
+        end = start + (rec ? s.m : (s.p.length / 3) * 6);
+        if (rec) was = s.a + s.m;
         return [start, end];
     });
 };
@@ -77,21 +81,23 @@ const drawnBy = (strokes, times, at) => {
 // a message's doodle below its first line, at 1.5x, on the note's own ruling; `live` (one that has just arrived, or one of
 // the last on connect): drawn there and then, as it was drawn (at most REPLAY_MAX, faster if it took longer), after `delay` ms
 function Doodle({ strokes, live, delay = 0, alt }) {
-    const ref = useRef(null);
+    const ref = useRef(null), finish = useRef(null);
     useEffect(() => {
         const el = ref.current;
         if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches) return paint(el, strokes);
-        const times = spans(strokes), total = times.at(-1)[1], ms = replayMs(strokes), t0 = performance.now() + delay;
-        let raf;
+        const times = spans(strokes), total = times.at(-1)[1], ms = replayMs(strokes);
+        let t0 = performance.now() + delay, raf, shown = -1;
+        // a press on it shows the rest of it at once
+        finish.current = () => { t0 = -Infinity; };
         const tick = now => {
-            const done = Math.max(0, Math.min(1, (now - t0) / ms));
-            paint(el, strokes, done ? drawnBy(strokes, times, done * total) : 0);
+            const done = Math.max(0, Math.min(1, (now - t0) / ms)), n = done ? drawnBy(strokes, times, done * total) : 0;
+            if (n !== shown) { shown = n; paint(el, strokes, n); }   // (only when there's more of it)
             if (done < 1) raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
-        return () => cancelAnimationFrame(raf);
+        return () => { cancelAnimationFrame(raf); finish.current = null; };
     }, [strokes, live, delay]);
-    return <canvas ref={ref} width={W} height={H - TOP} role="img" aria-label={alt} className="block h-[126px] w-[192px] [image-rendering:pixelated]" />;
+    return <canvas ref={ref} onPointerDown={() => finish.current?.()} width={W} height={H - TOP} role="img" aria-label={alt} className="block h-[126px] w-[192px] [image-rendering:pixelated]" />;
 }
 
 // today's messages show the time, older ones the day
@@ -159,7 +165,8 @@ export default function ChatSection({ t, nick, top, url }) {
     const [inked, setInked] = useState(false);
     const [busy, setBusy] = useState(false);      // a post is out, waiting for the room
     const pending = useRef(null), mine = useRef(new Set()), strokes = useRef([]), origin = useRef(null);   // the sheet's strokes, and when its doodle began
-    const fresh = useRef(new Map());   // doodles drawn live, id -> delay: those that arrive while here (not yours), and the last few on connect, one after another
+    const fresh = useRef(new Map());   // doodles drawn live, id -> delay: those that arrive while here (not yours), and the last few on connect, one after another, newest first
+    const greeted = useRef(false);   // the first hello's come (a reconnect replays nothing)
     const canvas = useRef(null), list = useRef(null), stick = useRef(true);
     const arrived = useRef(false);   // the history's last change is a new message (not the history on connect, a delete)
     const lastShown = useRef('');   // the notice's text, kept while it fades out
@@ -248,8 +255,14 @@ export default function ChatSection({ t, nick, top, url }) {
     const [state, send] = useRoom(url, m => {
         if (m.type === 'hello') {
             stick.current = true;
-            let delay = 0;
-            for (const x of m.messages.filter(x => x.doodle).slice(-3)) { fresh.current.set(x.id, delay); delay += replayMs(x.doodle) + 400; }
+            // the last few doodles drawn again, one after another, the newest (the one in view) first; after a
+            // reconnect none: they've been seen
+            fresh.current.clear();
+            if (!greeted.current) {
+                greeted.current = true;
+                let delay = 0;
+                for (const x of m.messages.filter(x => x.doodle).slice(-3).reverse()) { fresh.current.set(x.id, delay); delay += replayMs(x.doodle) + 400; }
+            }
             setMessages(m.messages);
         }
         if (m.type === 'msg') {

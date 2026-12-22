@@ -11,6 +11,7 @@ export const cardLabel = (item, name, present) => ({
     color: item.color,
     logo: item.logo,
     logoBg: item.logoBg,
+    cart: item.cart,
 });
 
 // the company's icon, framed like a game's icon on the system menu

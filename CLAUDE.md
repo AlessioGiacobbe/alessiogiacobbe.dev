@@ -34,7 +34,7 @@ Components are `.js` files with JSX (vite.config.js tells esbuild).
 
 ### Component hierarchy
 
-The page is a handheld in a fixed full-screen three.js scene: a real DS Lite model (`public/ds.glb`, see below) floating in a room.
+The page is a handheld in a fixed full-screen three.js scene: a real DS Lite model (`public/ds.glb`, see below), or a Game Boy (see "Game Boys"), floating in a room.
 The room is an animated backdrop from `components/backdrop.js` (original 16-bit battle-screen style: two procedural layers, palette cycling, per-row sine warps on a coarse pixel grid),
 drawn at ~240 rows into a small render target, scaled up with nearest filtering at the bottom of the device canvas, and kept quiet (each palette pulled
 towards its average and partly to grey, so it doesn't compete with the console). A new pick morphs in: pattern fields, warps, sizes and palette are
@@ -52,7 +52,7 @@ corner's own; they're un-indexed for it), or the sharp edges bled dark wedges al
 (the hinge's middle) samples a white texel instead of the occlusion map: its strips there overlap another part's, and one
 band is a column a texel wide (grey patches and a wedge on a light shell).
 On load it spins in shut, then the lid opens on its hinge; the hinge, the power switch, the on-screen power button or (when shut) a click anywhere toggle it.
-It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`).
+It floats (bob, sway) and is "clicky": any press, on the model or relayed from the page, knocks it back at that point on a bouncy spring (`bump()`, `kick`), but not a held key's repeats (`held` in `ds-press`).
 The top screen shows the head and the dialogue box; the bottom screen is the "game": a menu that opens one view at a time. B (or Esc) goes back.
 
 ```
@@ -71,7 +71,7 @@ pages/index.js           — `view` (menu / projects / work / chat / stack / the
 
 Buttons on the page and on the model are one set: the page dispatches `ds-press` (`detail: {name, dir}`) to animate a model button,
 clicks on the model's buttons call `onButton(name, dir)`. Keys: arrows = dpad (moves between panels), Enter = A, Esc = B; on the model X = menu, Y = themes.
-The model has no Start or Select: Handheld removes the two buttons and cuts their labels out of the base's printing on load.
+The DS model has no Start or Select: Handheld removes the two buttons and cuts their labels out of the base's printing on load.
 The pointer near the power switch (the base's right side) turns the console's side out (`reach`), so the switch can be slid.
 The switch's geometry is rebuilt on load after a real DS Lite's (a flat slider in the shell's plastic, nearly flush, with a small arrow); a toggle
 slides it towards the hinge, within the base's slot, eased both ways, and the page switches the console 160 ms later (`toggle`), once it's there.
@@ -84,7 +84,7 @@ side), the sticker in a recess with a raised rim and an arrow under it; on the b
 maker's marks) and 17 gold contacts between ribs. Its sticker is drawn on a canvas by `cardFace()` from `cardLabel()` in WorkSection.js, laid out like a
 real one: a white band with the console's name (typed, not the logo), the art (the `logo`, the company's own, under public/logos/, taken from its site, on `logoBg`; or the name
 without one), a round badge with the years in the job's `color` ("present" / "oggi" for the current job; redrawn when the language changes), the role and the name in a pill, the card's code in a white band below. In the work list and the job's banner each company shows its square site `icon` (on `iconBg`), like a game's icon on the system menu. Drag one over the console and let go (or tap it in the work list): the page's `card` changes, and Handheld
-shuts the lid, tips the console's back edge towards the card, pops the old card out, slides the new one into Slot-1 (`SLOT`, the mouth of a recess in the base's back edge), sits up, opens.
+shuts the lid, tips the console's back edge towards the card, pops the old card out (it rises over the slot and in front of the console before it floats home, so it doesn't go through the console; the new one sets off once it's nearly there), slides the new one into Slot-1 (`SLOT`, the mouth of a recess in the base's back edge), sits up, opens.
 The card stops with its end just out of the slot (`SEATED`) and stays drawn there (at the device's size, in the carousel too), so it's seen to stop.
 On its way to the slot a card turns over on its long side (label down, contacts first, as in a real DS Lite), and back when it comes out.
 The work view then shows that job; `Eject` empties the slot. Each console colour has its own card in it (the page's `slots`, by
@@ -146,6 +146,74 @@ is held scrolled by `LIFT` (overflow hidden: the user can't scroll it), and the 
 rotation.x 0 = shut, `OPEN` = open), `hinge`, `power`, `dpad`, `btn_a|b|x|y|start|select` (start and select removed at load), `screen_bottom`, `screen_top`.
 Materials are rebuilt in Handheld.js by their Blender names (`Material`, `back`, `button`, `button_text`, `screen`, `lights`).
 Leave the model's own markings (labels, lid emblem) as they are.
+
+### Game Boys
+
+The carousel has two rows (`ROWS` in pages/index.js, Handheld's `kinds`): the Game Boy on top, the DS below (↑/↓ in the carousel,
+or a vertical swipe; each row stays where it was left) (past the last row, the rows lean that way and back). The Game Boy's colours are `GB_SHELLS` in ThemesSection.js: the original's
+grey (`model: 'dmg'`) and the Color's (`gbc`), each colour naming its model. The page's `row` and `shells` (a colour per row; localStorage
+`ds-kind`, `ds-shell`, `gb-shell`) give `kind` ('ds' | 'dmg' | 'gbc'); `?dmg` / `?gbc` force one in `yarn dev`. `slots` stay keyed by
+colour name (the names don't repeat across rows).
+Handheld builds one set of parts per model (`PARTS`: device, ghost, markers, slot, materials; `MODELS` has each one's UI size, buttons,
+switch, sticker, seating) and the rows' consoles from them (`ROWS`, `twins`, spaced by `pitch`: the row's widest, a Game Boy's and a
+third, and long enough that, browsing, the ring's ends stay out of the view: 7 Game Boys fit in a wide one); the one in front (`A`) changes
+in `wear`, while shut. A model that doesn't load drops its row; the DS is required.
+A Game Boy has no lid: its switch stays where it's slid (exported ON; the DMG's on the top edge, where `reach` tips the top towards you;
+the Color's on the right side, as on the DS); it clicks as it gets to either end, and the lid's clock runs down at once (6/s). One DOM screen, `bottom` (160x144, `GameBoyScreen.js`, lazy: a system menu with its
+own cursor, reached through `gbKeys`; Start = home, Select = options; its boot plays once the screen shows (Handheld's `onLit`, the page's `lit`); LCD palettes as `--gb-0..3`; its presses blip, `blip.js`: short pulse-wave notes of our own, not the console's, none on a held key's repeats); `top` is left empty and hidden.
+The volume wheel (node `volume`: the DMG's on its right side, the Color's on its left, cut off inside the shell, so Handheld moves
+its origin onto the axle and turns it only a little, `volTurn`): pointed at, that side turns out (`vreach`); the wheel or a drag up
+and down there sets the page's `volume` (`onVolume`, for the visit), which the game's sound and the blips follow; a label beside it a moment.
+Its home is a hero (the entry's icon on a plate, name, help line) over a dock; projects a page each, work a shelf of carts; pixel
+bits in `Bits.js`, styles in the `.gb*` block. No chat on a Game Boy (5 entries; a `chat` view falls back to the menu).
+Jobs are cartridges (dmg.glb's `cart`, in the job's own `cart` plastic from home.js: muted colours real carts came in; `MODELS.dmg.cart`
+without one; `cardFace` with the console's `brand`), seated a little below the slot's mouth, label out the back.
+Games: a file dragged over the page draws a Game Boy (the page's `lure`, a ref to the pointer: the front one leans and drifts to it on
+springs, `pull` in the tick, coming forward as it nears the screen; the LCD says where to let go, `gb.drop.*`), with a beam from
+behind its screen to the pointer (`drawBeam`: a 2D canvas between the device canvas and the screens; a soft cone in `--ds-accent`,
+a white core, rings running into the console). Let go on its screen (or within a third of its width round it), a .gb or .gbc of at
+most 8 MB whose header checksum is right becomes a cartridge (the page's `cart`): its label is `gameFace`, the box's art for a known game
+(`components/cover.js`: the ROM's SHA-1 looked up in No-Intro's list from libretro-database, then libretro-thumbnails' `Named_Boxarts`,
+both fetched by the browser from raw.githubusercontent.com, CORS open, at most 3 s; never stored or served by the site; `trim` cuts off the box's
+left band, then the picture's top 88% is drawn full height, the sides filled with its edges' colours), or else the
+game's busiest frame in its first eight seconds (`peek` in gb.js, a silent instance of its own: a ROM has no icon), and the header's title, on the Color's
+black plastic for a Color game; it comes up (from 30% of its size) where it was let go and sets off at once,
+over the slot, or beside the console while the last one comes out, then goes in as a card does (two such carts in the deck, `c.game`,
+indices `GAME` and `GAME + 1` in `slots`, taking turns so a new one goes in as the last comes out; out of the work view's layout, not
+grabbable, ejected off the top of the view; one console holds it at a time). It plays in place of the menu (the page's `rom`: while
+it's the front console's card and seated, `onSeated` from Handheld; a canvas in `GameBoyScreen`, no pixel gaps over it, `.gb-play`;
+on the original in the LCD's shades through `gb-ink`), from the start each time it's seated or switched on; any other file gets a
+word on the screen and the console shakes its head (`ds-press` `shake`), a drop elsewhere springs back. The emulator is binjgb (MIT), vendored in `components/emu/` with its LICENSE (binjgb.js
+with an `export default` added, binjgb.wasm, and `gb.js`, its wrapper), imported only once a game is dropped; no ROM or boot ROM in the
+repo. A cartridge's saves (its battery-backed RAM) stay in the browser: localStorage `gb-save:<global checksum>:<title>`,
+read back as it starts, written a second after the game changes them (at most once a second) and as it pauses or stops. Keys: arrows, X = A, Z = B, Enter = Start, Shift or Backspace = Select (down and up; the page's own keys leave them alone
+meanwhile); the model's buttons too (`game`, held until the pointer lets go). Sound on (a browser holds it until the page has had a
+gesture, and a drop isn't one: the first click, tap or key anywhere starts it), a Sound and an Eject game chip on the page (muted
+stays for the visit). Paused while the tab is hidden, browsing or at /fireworks; switched off, ejected, a cart put in, or another
+console or colour picked, it stops and is freed (`stop()`); never started on a canvas that's gone. On the DS none of this: a dropped file is the browser's.
+Stickers (Game Boys only at load): the head (the head mesh rendered once) on about a third of them (one at least), the speech bubble on one at least, up to two others each, from `designs` in Handheld
+(TopicIcon's icons, which it exports: the logos on clear vinyl cut round them, plus a few printed ones), the printed ones die-cut with a white border; glossy and a little
+domed; one in five, any of them, holographic (`holo`, its own material per design, `foil()`: a diffraction rainbow in bands, added as
+light of its own, sliding with the normal and the view, so it shifts as the console floats, turns to the pointer or a flap curls, with
+glitter; on a clear one's logo, a printed one's ground under its ink, or faintly all over the head's photo, a laminate).
+Placed at random over the front (rays down onto `P.pristine`: flat under the whole shape, off the buttons, middle not on the screen, apart).
+They peel: pull a point of one and the flap curls back from there (`bend`: fold line, a cylinder of `CURL`, then straight, white
+backing showing), past its far edge it comes off into the hand (top canvas, facing you, droops), let go over any console's face
+(the DS too, its lid in the carousel; all over a screen, at the height of the face round it) it lays down from its top edge, on top
+of the others there, at the tilt it had (`tilt`, from the console's up; turned with the wheel, held or pointed at on a console, or
+a second finger, `twist`; square near a quarter turn, `detent`; a hint under it the first time), square on the console's face (the hit's normal put on the console's nearest axis: a button's rounded top or a
+groove's side would tilt it), draped over a button or into a recess or holes (`relief`: heights felt on a grid there, each point no
+lower than any other less a slope, as a stiff sheet goes); off the console's edge it goes back. A front console's sticker moves to the top canvas while over a lit screen.
+The speech bubble's words (`edit`): tapped twice it comes off to the middle of the view, big, the rest blurred (`veil`), and what's
+typed is drawn on it as it's typed, three times as sharp (a field no one sees has the keys; a steady caret and the selection drawn too; once it's up, what's under the veil keeps its last frame and only the top canvas draws), the bubble growing
+wider for longer words (`ax`, its width in heights, up to `WIDEST`), then the words wrap there (Shift+Enter starts a line; a
+textarea, 60 characters), the bubble growing taller (`tall`), and shrink to fit both ways; Enter or a tap anywhere lays it back
+where it was, Esc with the old words. That sticker only (its own materials), for the visit.
+`public/dmg.glb` and `public/gbc.glb` come from CC BY 4.0 Sketchfab models (not in the repo; credit still to add) through
+`scripts/export_gb.py` (commands in its docstring): nodes `base`, `screen` (a 10:9 quad over the LCD), `power`, `dpad`, `btn_a|b|start|select`,
+`volume`, `contrast`, the empties `slot` and `sticker`, and `cart`; materials as Handheld rebuilds them (`Material`, `bezel`, `button`,
+`dpad`, `rubber`, `print`, `screen`, `lights`, `metal`; `switch`, `dark`, `print_red` keep their colours). The DMG's shell and cartridge
+get `crease` normals. A Game Boy's occlusion map has the same factor in R, G and B (no lid).
 
 ### /fireworks
 
