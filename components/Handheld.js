@@ -44,7 +44,7 @@ const sharpest = () => Math.min(2, Math.max(1.5, window.devicePixelRatio), Math.
 // SEATED out of it (so it's seen to stop there, not to sink into the console)
 const CARD_W = 1.04, CARD_H = 1.1, CARD_D = 0.11;
 const SLOT = [0, 0.236, -1.204], SEATED = 0.07;
-const CARD_Z = 0.7, DRAG_Z = 1.5, ROOM_Z = -0.7, STICKER = 0.36;    // the cards' depth at rest and held, the room's (their shadows); a sticker's width
+const CARD_Z = 0.7, DRAG_Z = 1.5, ROOM_Z = -0.7, STICKER = 0.5;    // the cards' depth at rest and held, the room's (their shadows); a sticker's width
 // on its front, the sticker almost all of it, in a recess (a raised rim around it, wider below, where an arrow points the
 // way in); measured off a real card
 const LABEL_W = 0.83, LABEL_H = 0.91, LABEL_Y = 0.038, RIM = 0.012;
