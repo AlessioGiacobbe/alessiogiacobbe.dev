@@ -9,7 +9,7 @@ import { LuNavigation2 } from 'react-icons/lu';
 // a spaceship: the arrow tilted, flying up and to the right
 const Ship = props => <LuNavigation2 {...props} style={{ rotate: '45deg' }} />;
 
-const icons = {
+export const icons = {
     react:       SiReact,
     typescript:  SiTypescript,
     tailwind:    SiTailwindcss,

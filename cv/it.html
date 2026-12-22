@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Alessio Giacobbe - CV</title><link rel="stylesheet" href="cv.css"></head><body>
+<h1>Alessio Giacobbe</h1>
+<p class="role">Sviluppatore full-stack, backend e sistemi</p>
+<p class="contacts">Torino · <a href="mailto:giacobbealessio@gmail.com">giacobbealessio@gmail.com</a> · +39 342 363 3635 · <a href="https://alessiogiacobbe.dev/it">alessiogiacobbe.dev</a> · <a href="https://github.com/AlessioGiacobbe">github.com/AlessioGiacobbe</a> · <a href="https://www.linkedin.com/in/giacobbe-alessio">in/giacobbe-alessio</a></p>
+
+<h2>Profilo</h2>
+<p>Sviluppatore con 6 anni di esperienza professionale tra energia, sanità e SaaS. Costruisco piattaforme centrali da zero e sostituisco sistemi legacy in produzione senza rompere ciò che ne dipende. Lavoro soprattutto con Laravel, Rust, TypeScript e PostgreSQL, dal modello dati al rilascio, e contribuisco con correzioni a compilatori e framework open source.</p>
+
+<h2>Esperienza</h2>
+<div class="job"><h3>Lead Backend Developer, Reset (energia) <span>Maggio 2025 – oggi · Torino</span></h3><ul>
+<li>Ho avviato la piattaforma centrale di clienti e contratti (Laravel, PostgreSQL, Redis, RabbitMQ) e ne sono l'autore principale, con circa il 60% dei commit.</li>
+<li>Ho sostituito due servizi di identità PHP con un unico servizio Rust, oggi in produzione in più società del gruppo e verificato contro il vecchio sistema con oltre 1.600 casi di confronto.</li>
+<li>Ho unificato in Rust due servizi PHP di sincronizzazione della fatturazione (ETL, coda di lavori, eventi), in produzione da dicembre 2026.</li>
+<li>Ho realizzato i pagamenti online di bollette e ordini: carta, Apple Pay e Google Pay, addebito automatico alla scadenza, nuovi tentativi e protezione dai doppi addebiti.</li>
+<li>Ho scritto gran parte del backend TypeScript (Fastify, Prisma, PostgreSQL) che ha sostituito Supabase in una piattaforma per reti di vendita.</li>
+<li>Sono lo sviluppatore principale dell'app clienti React Native (Expo) per iOS e Android, ora in pre-rilascio.</li>
+<li>Ho portato in CI test, soglia di copertura e analisi statica; integro e rilascio il lavoro del team, con Ansible, Docker e Kubernetes (AKS, GitOps).</li>
+</ul></div>
+<div class="job"><h3>Full Stack Developer, On Page <span>Settembre 2023 – maggio 2025 · Torino</span></h3><ul>
+<li>Ho sviluppato un prodotto Laravel, PostgreSQL e Vue.js che gestisce milioni di richieste ogni settimana.</li>
+<li>Ho ottimizzato la pipeline CI/CD su Kubernetes e Docker, portando i deploy sotto il minuto.</li>
+<li>Ho scritto strumenti interni in Rust per automatizzare i backup PostgreSQL ed elaborare grandi quantità di dati.</li>
+</ul></div>
+<div class="job"><h3>Full Stack Developer, Finsa S.p.A. <span>Gennaio 2022 – settembre 2023 · Genova</span></h3><ul>
+<li>Ho realizzato interfacce React e backend Symfony per dati biomedici complessi.</li>
+<li>Ho portato codebase legacy su Docker e le ho distribuite su Kubernetes.</li>
+</ul></div>
+<div class="job"><h3>Full Stack Developer, IRCCS Istituto Giannina Gaslini <span>Settembre 2020 – gennaio 2022 · Genova</span></h3><ul>
+<li>Ho sviluppato applicazioni web Laravel per i dati biomedici dei pazienti e ottimizzato database MariaDB, mantenendo l'anonimizzazione.</li>
+</ul></div>
+<div class="job"><h3>Sviluppatore di applicazioni desktop, Freelance <span>Marzo 2016 – marzo 2020 · Genova</span></h3><ul>
+<li>Ho sviluppato e pubblicato sul Microsoft Store app C#/UWP usate da migliaia di persone.</li>
+</ul></div>
+
+<h2>Open source</h2>
+<ul>
+<li><b><a href="https://github.com/swoole/typephp">TypePHP</a></b> (compilatore da PHP a codice nativo, di Swoole): 24 correzioni integrate, uscite nelle versioni 0.6.8 e 0.7.0, su aritmetica, ordine di valutazione, enum e regole delle classi.</li>
+<li><b>Laravel, Pest e il framework Rust di Laravel</b>: correzioni integrate, tra cui <a href="https://github.com/laravel/framework/pull/61023">Arr::forget() che rimuoveva l'elemento sbagliato</a>, <a href="https://github.com/pestphp/pest/pull/1798">un controllo di copertura che passava quando non doveva</a> e il supporto a MySQL e PostgreSQL.</li>
+</ul>
+
+<h2>Progetti scelti</h2>
+<ul>
+<li><b>Formarsi Bene</b>: piattaforma di formazione professionale con firma digitale, sito e app mobile. Portata da PHP a Rust in produzione, confrontando le due versioni tra loro.</li>
+<li><b><a href="https://foldd.app">Foldd</a></b>: app che blocca il gioco d'azzardo, su App Store e Google Play. React Native, un modulo nativo Swift, Supabase.</li>
+<li><b><a href="https://github.com/AlessioGiacobbe/RuVe">RuVe</a></b>: database di ricerca vettoriale e testuale in Rust (HNSW, BM25), pubblicato su crates.io.</li>
+</ul>
+
+<h2>Competenze</h2>
+<p><b>Backend:</b> PHP (Laravel, Symfony), Rust, TypeScript/Node.js (Fastify, Prisma), PostgreSQL, MariaDB, Redis, RabbitMQ<br>
+<b>Frontend e mobile:</b> React, Next.js, Vue.js, Tailwind CSS, React Native/Expo, Swift, three.js<br>
+<b>Infrastruttura:</b> Docker, Kubernetes, Helm, Argo CD, Ansible, GitHub Actions, Cloudflare Workers<br>
+<b>Qualità e AI:</b> Pest/PHPUnit, test di confronto per le migrazioni, integrazione di LLM, sviluppo assistito dall'AI</p>
+
+<h2>Formazione e certificazioni</h2>
+<p>Informatica, Università degli Studi di Genova, 2019 – 2021 (laurea non conseguita)<br>
+Diploma tecnico informatico, Majorana Giorgi, Genova, 2018<br>
+Microsoft Azure Fundamentals (AZ-900), 2023 · Inglese: Cambridge PET, 2017</p>
+</body></html>

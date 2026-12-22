@@ -1,0 +1,12 @@
+@page { size: A4; margin: 10mm 13mm; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 9.1pt/1.32 Charter, Georgia, serif; color: #2b3440; }
+a { color: inherit; text-decoration: none; }
+h1 { font-size: 20pt; text-align: center; line-height: 1.15; }
+.role { text-align: center; font-size: 10.5pt; }
+.contacts { text-align: center; font-size: 8.3pt; margin-top: 3pt; }
+h2 { font-size: 10.5pt; letter-spacing: .04em; text-transform: uppercase; border-bottom: 1.2pt solid #2b3440; margin: 8pt 0 4pt; break-after: avoid; }
+.job { break-inside: avoid; margin-bottom: 4.5pt; }
+.job h3 { font-size: 9.8pt; display: flex; justify-content: space-between; }
+.job h3 span { font-weight: normal; font-size: 8.8pt; }
+ul { padding-left: 11pt; }

@@ -31,6 +31,20 @@ export const SHELLS = {
 };
 export const DEFAULT_SHELL = 'black';
 
+// the Game Boy's: the original's grey (its own model, `dmg`), then the Color's. Shell, the lens round the screen, A and B,
+// the d-pad, the rubber Start and Select, the printing
+const COLOR = { model: 'gbc', bezel: '#0b0c12', button: '#2a2b30', dpad: '#2a2b30', rubber: '#2b2d33', print: '#141418' };   // (its print: the speaker's holes)
+export const GB_SHELLS = {
+    dmg: { model: 'dmg', body: '#c4bebb', bezel: '#8c868b', button: '#a0295c', dpad: '#333336', rubber: '#827a7e', print: '#2d3a8c' },
+    berry: { ...COLOR, body: '#c4103a' },
+    grape: { ...COLOR, body: '#4a3f91' },
+    kiwi: { ...COLOR, body: '#78d23a' },
+    dandelion: { ...COLOR, body: '#f0c43a' },
+    teal: { ...COLOR, body: '#1f8fb7' },
+    atomic_purple: { ...COLOR, body: '#7f6bbf' },   // ponytail: opaque, the real one is see-through
+};
+export const DEFAULT_GB_SHELL = 'dmg';
+
 // --ds-accent is the colour itself; --ds-ink is the same hue darkened (light colours only) until it reads on white
 // and carries white text: its luminance is capped at 0.18, about 4.5:1 against white
 export function paint(name) {

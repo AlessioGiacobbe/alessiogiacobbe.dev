@@ -4,11 +4,12 @@ import TopicIcon from './TopicIcon';
 
 // the tools, as a grid of icons: the ones in use the longest first (`since` in contents/home.js is DD/MM/YYYY)
 const sortable = date => date.split('/').reverse().join('');
+export const STACK = [...sectionsItems.find(s => s.name === 'things_i_work_with').items]
+    .sort((a, b) => sortable(a.since).localeCompare(sortable(b.since)));
 
 export default function StackSection() {
     const { t } = useTranslation('index');
-    const items = [...sectionsItems.find(s => s.name === 'things_i_work_with').items]
-        .sort((a, b) => sortable(a.since).localeCompare(sortable(b.since)));
+    const items = STACK;
 
     // rows of three, then (when the count doesn't divide by three) the last ones of two, wider: no empty cells
     const wide = (Math.ceil(items.length / 3) * 3 - items.length) * 2;

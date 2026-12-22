@@ -169,6 +169,129 @@
   /* the way back out of a `settle`, then display: none (its animations stop, screen readers skip it) */
   .leave { display: none; opacity: 0; translate: 0 8px; transition: opacity 200ms var(--ease), translate 200ms var(--ease), display 200ms allow-discrete; }
 
+  /* The Game Boy's screen (components/GameBoyScreen.js): 160x144, every length one LCD pixel (Handheld zooms it). Its
+     colours are the palette's, set on .gb-lcd: four shades (--gb-0 darkest .. --gb-3 lightest), and an accent with its
+     light (--gb-hi, --gb-lo: on the original, its two middle shades). Text is the pixel font at its own size, 11px (a
+     font pixel to an LCD pixel; 22px: two), on odd line heights, which keep its pixels on the grid. Everything moves in
+     whole pixels, a step at a time (steps()), as an LCD would. Off, it's the LCD's own colour */
+  .gb { background: #a9b977; }
+  .gb-gbc { background: #9f998f; }
+  .gb-lcd { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--gb-3); color: var(--gb-0);
+    font-family: var(--font-pixel), monospace; font-weight: 500; font-size: 11px; line-height: 11px;
+    --c0: var(--gb-0); --c1: var(--gb-hi); --c2: var(--gb-lo); --c3: var(--gb-3);
+    --gb-gap: color-mix(in srgb, var(--gb-3) 30%, transparent);
+    /* diagonal stripes, 8x8, for the bands (a mask: the colour is the palette's) */
+    --gb-stripes: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 8 8%27 shape-rendering=%27crispEdges%27%3E%3Cpath d=%27M0 0h1v1h-1zM1 0h1v1h-1zM0 1h1v1h-1zM7 1h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1z%27/%3E%3C/svg%3E"); }
+  /* the gaps between the pixels (seen on the dark ones, lighter) and the screen's recess, over everything; static */
+  .gb-lcd::after { content: ""; position: absolute; inset: 0; z-index: 50; pointer-events: none;
+    background: repeating-linear-gradient(90deg, var(--gb-gap) 0 0.2px, transparent 0.2px 1px), repeating-linear-gradient(var(--gb-gap) 0 0.2px, transparent 0.2px 1px);
+    box-shadow: inset 1px 1px 3px rgb(0 0 0 / 0.3), inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+  /* a game: its own pixels, no gaps drawn over them (at 160x144 they're a tartan over a colour game) */
+  .gb-play::after { background: none; }
+  /* the original's LCD: each dark pixel casts a faint shadow on the layer behind, down and to the right */
+  .gb-dmg .gb-lcd { --gb-shade: color-mix(in srgb, var(--gb-0) 16%, transparent); text-shadow: 1px 1px 0 var(--gb-shade); }
+  .gb-dmg .gb-bits { filter: drop-shadow(1px 1px 0 var(--gb-shade)); }
+  /* the Color's: sharper */
+  .gb-gbc .gb-lcd { --gb-gap: color-mix(in srgb, var(--gb-3) 15%, transparent); }
+  .gb-bits .f0 { fill: var(--c0); }
+  .gb-bits .f1 { fill: var(--c1); }
+  .gb-bits .f2 { fill: var(--c2); }
+  .gb-bits .f3 { fill: var(--c3); }
+  /* pictures in the screen's colours (the filter is GameBoyScreen's) */
+  .gb-ink { filter: url(#gb-ink); }
+  .gb-dim { color: var(--gb-1); }
+  /* entrances: no sliding in, the items just come on one after another (a translate also left ScrollPane a bar for
+     a view that fits: it measured while they were lower) */
+  .gb-lcd .settle { animation-name: gb-on; animation-duration: 1ms; animation-timing-function: steps(1); }
+  .gb-lcd :focus-visible { outline: 1px solid var(--gb-0); outline-offset: 0; border-radius: 0; }
+  .gb-lcd :where(.gb-item):focus-visible { outline: none; }   /* the cursor (data-cur) follows the focus */
+  .gb-lcd .screen-scroll { overflow-x: hidden; }
+  /* the title bar, a rule in the accent under it */
+  .gb-head { position: relative; z-index: 1; display: flex; flex-shrink: 0; align-items: center; gap: 3px; height: 11px; padding: 0 3px;
+    background: var(--gb-0); color: var(--gb-3); --c0: var(--gb-3); text-shadow: none; box-shadow: 0 1px 0 var(--gb-hi); }
+  .gb-back { display: grid; place-items: center; width: 8px; height: 11px; margin-left: -2px; }
+  .gb-foot { display: flex; flex-shrink: 0; align-items: center; gap: 3px; height: 12px; padding: 0 3px; border-top: 1px solid var(--gb-0); background: var(--gb-2); }
+  .gb-key { display: inline-grid; flex-shrink: 0; place-items: center; width: 9px; height: 9px; border-radius: 50%; background: var(--gb-0); color: var(--gb-2); line-height: 9px; text-shadow: none; }
+  .gb-label { align-self: flex-start; padding: 0 2px; background: var(--gb-0); color: var(--gb-3); --c0: var(--gb-3); text-shadow: none; }
+  .gb-chip { padding: 0 2px; background: var(--gb-hi); color: var(--gb-3); text-shadow: none; }
+  /* a band of stripes panning a pixel at a time: the stage behind a title */
+  .gb-band { position: relative; isolation: isolate; }
+  .gb-band::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--gb-lo);
+    mask: var(--gb-stripes) 0 0 / 8px 8px; animation: gb-pan 1600ms steps(8) infinite; }
+  /* a raised plate (a picture on it): a hard shadow down and to the right */
+  .gb-plate { display: grid; flex-shrink: 0; place-items: center; border: 1px solid var(--gb-0); background: var(--gb-3); box-shadow: 2px 2px 0 var(--gb-0); }
+  .gb-hop { animation: gb-hop 800ms steps(1) infinite; }
+  /* the home: the entry under the cursor on a stage, and the dock */
+  .gb-hero { position: relative; isolation: isolate; flex: 1; min-height: 0; padding-top: 5px; cursor: pointer; }
+  .gb-hero::before { content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: 33px; background: var(--gb-lo);
+    mask: var(--gb-stripes) 0 0 / 8px 8px; animation: gb-pan 1600ms steps(8) infinite; }
+  .gb-dock { display: flex; flex-shrink: 0; align-items: flex-end; justify-content: center; gap: 3px; height: 30px; padding-bottom: 4px; }
+  .gb-tile { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--gb-2); background: var(--gb-3); transition: translate 100ms steps(3); }
+  .gb-tile[data-cur] { translate: 0 -3px; border-color: var(--gb-0); background: var(--gb-lo); box-shadow: 0 3px 0 var(--gb-0); }
+  /* the new entry (or project) comes in from the side the cursor went to, 8 pixels a step */
+  .gb-from-r { animation: gb-from-r 150ms steps(3); }
+  .gb-from-l { animation: gb-from-l 150ms steps(3); }
+  /* a list's rows: under the cursor one lights up, and a hand points at it, bobbing */
+  .gb-row { position: relative; display: flex; align-items: center; gap: 4px; width: 100%; min-height: 13px; padding: 1px 3px 1px 13px; text-align: left; }
+  .gb-row[data-cur] { background: var(--gb-lo); }
+  .gb-row[data-cur] .gb-dim { color: var(--gb-0); }
+  .gb-hand { position: absolute; left: 1px; top: 50%; margin-top: -4px; visibility: hidden; }
+  .gb-row[data-cur] .gb-hand { visibility: visible; animation: gb-bob 600ms steps(1) infinite; }
+  /* an option's arrows: faint until the cursor is on it */
+  .gb-arrow { display: grid; place-items: center; height: 11px; padding: 0 1px; }
+  .gb-row:not([data-cur]) .gb-arrow { --c0: var(--gb-2); }
+  /* buttons: chunky, raised on a hard shadow; the cursor lights one up, a press pushes it down */
+  .gb-btn { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; height: 13px; padding: 0 3px; border: 1px solid var(--gb-0); background: var(--gb-3); box-shadow: 0 1px 0 var(--gb-0); }
+  .gb-btn[data-cur] { background: var(--gb-lo); }
+  .gb-btn:active, .gb-big:active, .gb-turn:active { translate: 0 1px; box-shadow: none; }
+  /* the menu's own things go down a pixel when pressed too (a raised one down to a pixel above the rest) */
+  .gb-row:active, .gb-tile:active, .gb-cart:active { translate: 0 1px; }
+  .gb-tile[data-cur]:active { translate: 0 -1px; box-shadow: 0 1px 0 var(--gb-0); }
+  .gb-cart[data-cur]:active { translate: 0 -3px; }
+  .gb-btn.is-on { background: var(--gb-0); color: var(--gb-3); --c0: var(--gb-3); text-shadow: none; }
+  .gb-btn:disabled { border-color: var(--gb-2); color: var(--gb-2); --c0: var(--gb-2); text-shadow: none; box-shadow: none; }
+  /* the contacts: big ones, the icon over the name */
+  .gb-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 31px; padding: 0 2px; border: 1px solid var(--gb-0); background: var(--gb-3); box-shadow: 0 2px 0 var(--gb-0); }
+  .gb-big[data-cur] { background: var(--gb-lo); }
+  /* the projects' arrows, on the band */
+  .gb-turn { display: grid; flex-shrink: 0; place-items: center; width: 11px; height: 13px; border: 1px solid var(--gb-0); background: var(--gb-3); box-shadow: 0 1px 0 var(--gb-0); }
+  .gb-dot { width: 3px; height: 3px; background: var(--gb-1); }
+  .gb-dot.is-on { width: 5px; background: var(--gb-0); }
+  /* the shelf of cartridges: the one under the cursor comes up out of the row */
+  .gb-shelf { display: flex; justify-content: center; gap: 8px; width: 100%; padding-top: 5px; border-bottom: 1px solid var(--gb-0); box-shadow: 0 1px 0 var(--gb-2); }
+  .gb-cart { position: relative; display: block; transition: translate 100ms steps(5); }
+  .gb-cart[data-cur] { translate: 0 -5px; }
+  /* the years: a pip each, lit one after another as the view opens */
+  .gb-pip { width: 5px; height: 4px; background: var(--gb-hi); box-shadow: 0 1px 0 var(--gb-0); animation: gb-on 1ms steps(1) backwards; animation-delay: calc(150ms + var(--k) * 90ms + var(--i) * 30ms); }
+  /* in the bottom bar: no frame, turned over under the cursor */
+  .gb-foot .gb-btn { height: 11px; margin-left: -3px; border: 0; background: none; box-shadow: none; }
+  .gb-foot .gb-btn[data-cur] { background: var(--gb-0); color: var(--gb-2); --c0: var(--gb-2); text-shadow: none; }
+  /* ruled like the chat's sheet: a line under every 12 rows (the doodles' own lines) */
+  /* ScrollPane's bar, in pixels */
+  .gb-lcd .ds-scroll { width: 6px; border-left: 1px solid var(--gb-0); background: var(--gb-2); }
+  .gb-lcd .ds-scroll-btn { height: 5px; border-color: var(--gb-0); background: var(--gb-3); }
+  .gb-lcd .ds-scroll-btn:active { background: var(--gb-2); }
+  .gb-lcd .ds-scroll-btn > svg { display: none; }
+  .gb-lcd .ds-scroll-btn::before { content: ""; width: 5px; height: 3px; background: var(--gb-0);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 3' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h1v1H2zM1 1h3v1H1zM0 2h5v1H0z'/%3E%3C/svg%3E") 0 0 / 100% 100%; }
+  .gb-lcd .ds-scroll-btn:last-child::before { rotate: 180deg; }
+  .gb-lcd .ds-track { margin: 1px 0; }
+  .gb-lcd .ds-thumb { border: 0; border-radius: 0; background: var(--gb-0); box-shadow: none; }
+  /* power on (GameBoyScreen's Boot): the name comes down a pixel a frame and lands in the middle (the original), or drops
+     in letter by letter (the Color); then a glint runs along it and the address shows */
+  .gb-boot { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: var(--gb-3); }
+  .gb-word > span { display: inline-block; animation: gb-glint 160ms steps(1); animation-delay: calc(1050ms + var(--i) * 45ms); }
+  .gb-dmg .gb-word { animation: gb-drop 1000ms steps(72) both; }
+  .gb-gbc .gb-word > span { animation: gb-pop 240ms steps(4) both, gb-glint 160ms steps(1); animation-delay: calc(var(--i) * 80ms), calc(1050ms + var(--i) * 45ms); }
+  .gb-tag { animation: gb-show 1ms 1000ms both; }
+  /* a palette fade: the lightest shade over everything, gone in three steps */
+  .gb-fade { position: absolute; inset: 0; z-index: 45; pointer-events: none; background: var(--gb-3); opacity: 0; animation: gb-fade 180ms steps(3); }
+  /* a file over the page (GameBoyScreen's Note): a cartridge on stripes, and where to let go of it */
+  .gb-note { position: absolute; inset: 0; z-index: 46; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 0 8px; background: var(--gb-3); text-align: center; pointer-events: none; }
+  .gb-note::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--gb-lo);
+    mask: var(--gb-stripes) 0 0 / 8px 8px; animation: gb-pan 1600ms steps(8) infinite; }
+
 }
 
 /* keyframes only define the start: with motion off, everything sits at its final state */
@@ -179,3 +302,14 @@
 @keyframes cursor { to { inset: -2px; } }
 @keyframes nudge { 50% { translate: 0 2px; } }
 @keyframes drift { to { transform: translate(96px, 96px); } }
+@keyframes gb-hop { 50% { translate: 0 -1px; } }
+@keyframes gb-on { from { visibility: hidden; } }
+@keyframes gb-drop { from { translate: 0 -72px; } }
+@keyframes gb-pop { from { opacity: 0; translate: 0 -8px; } }
+@keyframes gb-show { from { visibility: hidden; } }
+@keyframes gb-pan { from { mask-position: -8px 0; } }
+@keyframes gb-from-r { from { translate: 24px 0; } }
+@keyframes gb-from-l { from { translate: -24px 0; } }
+@keyframes gb-bob { 50% { translate: 1px 0; } }
+@keyframes gb-glint { 50% { translate: 0 -2px; color: var(--gb-2); } }
+@keyframes gb-fade { from { opacity: 1; } }
