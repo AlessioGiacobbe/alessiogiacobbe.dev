@@ -1,6 +1,7 @@
 import {
     SiReact, SiTypescript, SiTailwindcss, SiLaravel, SiDocker,
     SiPostgresql, SiRedis, SiRust, SiNextdotjs, SiKubernetes,
+    SiNodedotjs, SiSwift, SiRabbitmq, SiCloudflare,
     SiGoogleplay, SiAppstore, SiItchdotio,
 } from 'react-icons/si';
 import { FiMail, FiFileText, FiTwitter, FiGithub, FiArrowUpRight } from 'react-icons/fi';
@@ -20,6 +21,10 @@ export const icons = {
     rust:        SiRust,
     next:        SiNextdotjs,
     kubernetes:  SiKubernetes,
+    node:        SiNodedotjs,
+    swift:       SiSwift,
+    rabbitmq:    SiRabbitmq,
+    cloudflare:  SiCloudflare,
     github:      FiGithub,
     arrowUpRight: FiArrowUpRight,
     mail:        FiMail,

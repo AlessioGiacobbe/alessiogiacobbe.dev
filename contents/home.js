@@ -12,6 +12,11 @@ export const sectionsItems = [
       { title: "redis",      iconName: "redis",      since: "01/06/2022" },
       { title: "next-js",    iconName: "next",       since: "04/01/2022" },
       { title: "kubernetes", iconName: "kubernetes", since: "01/01/2022" },
+      { title: "node",         iconName: "node",       since: "01/08/2020" },
+      { title: "swift",        iconName: "swift",      since: "06/02/2025" },
+      { title: "react-native", iconName: "react",      since: "25/04/2026" },
+      { title: "rabbitmq",     iconName: "rabbitmq",   since: "21/07/2026" },
+      { title: "cloudflare",   iconName: "cloudflare", since: "06/08/2026" },
     ]
   },
   {
@@ -33,14 +38,28 @@ export const sectionsItems = [
         ]
       },
       {
-        title: "noo",
-        description: "noo_descr",
-        links: [{ icon: "arrowUpRight", link: "https://noo.eu/" }]
-      },
-      {
         title: "typephp",
         description: "typephp_descr",
-        links: [{ icon: "github", link: "https://github.com/swoole/typephp" }]
+        links: [{ icon: "github", link: "https://github.com/swoole/typephp/pulls?q=is%3Apr+is%3Amerged+author%3AAlessioGiacobbe" }]
+      },
+      {
+        title: "laravel_pest",
+        description: "laravel_pest_descr",
+        links: [{ icon: "github", link: "https://github.com/laravel/framework/pull/61023" }]
+      },
+      {
+        title: "foldd",
+        description: "foldd_descr",
+        links: [
+          { icon: "googlePlay",   link: "https://play.google.com/store/apps/details?id=com.foldd.app" },
+          { icon: "appStore",     link: "https://apps.apple.com/app/id6771357335" },
+          { icon: "arrowUpRight", link: "https://foldd.app/" }
+        ]
+      },
+      {
+        title: "this_site",
+        description: "this_site_descr",
+        links: [{ icon: "github", link: "https://github.com/AlessioGiacobbe/alessiogiacobbe.dev" }]
       },
       {
         title: "ruve",
@@ -74,8 +93,11 @@ export const sectionsItems = [
         title: "Reset energia", cart: "#45599a", color: "#6d67ff", logo: "/logos/reset.png", logoBg: "#6d67ff", icon: "/logos/reset.png", since: "01/05/2025", role: "lead Backend Developer", url: "https://resetenergia.it/",
         details: [
           "reset_detail_1",
-          "reset_detail_2",
+          "reset_detail_5",
+          "reset_detail_6",
           "reset_detail_3",
+          "reset_detail_2",
+          "reset_detail_7",
           "reset_detail_4",
         ]
       },

@@ -261,8 +261,6 @@
   .gb-shelf { display: flex; justify-content: center; gap: 8px; width: 100%; padding-top: 5px; border-bottom: 1px solid var(--gb-0); box-shadow: 0 1px 0 var(--gb-2); }
   .gb-cart { position: relative; display: block; transition: translate 100ms steps(5); }
   .gb-cart[data-cur] { translate: 0 -5px; }
-  /* the years: a pip each, lit one after another as the view opens */
-  .gb-pip { width: 5px; height: 4px; background: var(--gb-hi); box-shadow: 0 1px 0 var(--gb-0); animation: gb-on 1ms steps(1) backwards; animation-delay: calc(150ms + var(--k) * 90ms + var(--i) * 30ms); }
   /* in the bottom bar: no frame, turned over under the cursor */
   .gb-foot .gb-btn { height: 11px; margin-left: -3px; border: 0; background: none; box-shadow: none; }
   .gb-foot .gb-btn[data-cur] { background: var(--gb-0); color: var(--gb-2); --c0: var(--gb-2); text-shadow: none; }

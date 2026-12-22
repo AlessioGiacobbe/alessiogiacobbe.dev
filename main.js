@@ -3,6 +3,8 @@ import './styles/fonts.css';
 import './styles/globals.css';
 import Home from './pages/index';
 import { LangProvider, langOf } from './i18n';
+import en from './locales/en/index.json';
+import it from './locales/it/index.json';
 
 const App = ({ path }) => <LangProvider path={path}><Home path={path} /></LangProvider>;
 
@@ -12,5 +14,6 @@ if (typeof window !== 'undefined') (import.meta.env.DEV ? render : hydrate)(<App
 
 export async function prerender({ url }) {
     const { renderToString } = await import('preact-render-to-string');
-    return { html: renderToString(<App path={url} />), head: { lang: langOf(url) } };
+    const lang = langOf(url), content = (lang === 'it' ? it : en).meta_description;
+    return { html: renderToString(<App path={url} />), head: { lang, elements: new Set([{ type: 'meta', props: { name: 'description', content } }]) } };
 }
