@@ -994,7 +994,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     { icon: 'typescript', shape: 'round', bg: '#3178c6', fg: '#ffffff' },   // (its square is the logo)
                     { icon: 'tailwind', shape: 'clear', fg: '#38bdf8' },
                     { icon: 'laravel', shape: 'clear', fg: '#f9322c' },
-                    { icon: 'docker', shape: 'clear', fg: '#1d63ed' },
+                    { icon: 'docker', shape: 'round', bg: '#6172ff', fg: '#101010' },   // (its own colours, on its blue)
                     { icon: 'postgresql', shape: 'clear', fg: '#336791' },
                     { icon: 'redis', shape: 'clear', fg: '#d82c20' },
                     { icon: 'rust', shape: 'clear', fg: '#1d1d1d' },

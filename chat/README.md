@@ -80,8 +80,8 @@ All enforced in the room (`src/protocol.js`, top of `src/chat.js`); the page onl
   get at most about twice the per-minute limit.
 - The same post (text and doodle) again from the same IP within 10 minutes: `error: 'dupe'`.
 - Doodles kept back: at most 3 per IP and 30 in all; past that `error: 'rate'` (60 s), which doesn't say why.
-- History: the last 100 messages from the last 7 days, pruned on every connect and post (doodles kept back included; on
-  connect you get the ones let through and your own IP's kept-back ones).
+- History: messages are kept for good; on connect you get the last 100 let through (and your own IP's kept-back ones). A
+  sender's IP and user agent are forgotten after 7 days, on the next connect or post.
 - Stored per message: id, time, nick, text, doodle, the sender's country (two letters, from Cloudflare), IP and user
   agent (for the admin only, on the review page, for every message: never sent to the room; gone with the message), and
   whether it's kept back.
@@ -110,6 +110,10 @@ approves and broadcasts it as a `msg`, `POST ?no=<id>&s=<sig>` deletes). `sig` i
 link works for its own message only and never carries the token; id 0 opens the whole queue (the page's admin mode links
 to it). Cost: 10,000 neurons a day are free on Workers Free, then $0.011 per 1,000: about 2,800 doodles a day free, then
 4 cents a thousand.
+
+The whole queue's page (id 0) also searches the past: a day of the last 30 (`POST ?past=0`), through the Durable Object's
+point-in-time recovery (`pastOf`: the room goes back to noon UTC of that day, is read and returns to now, which drops the
+sockets for some seconds), and puts back the messages picked there (`POST ?back=0`). Not under `wrangler dev`: it has no recovery.
 
 From the site: open `https://www.alessiogiacobbe.dev/#admin=<token>` once on a device and the token is kept there (`ds-chat-admin` in
 localStorage, taken off the URL); every message in the chat then has a delete button, and a tray button opens the review
@@ -182,6 +186,6 @@ page. A refused token is forgotten.
   5M rows read, 100k rows written, 5 GB stored. A connect reads up to ~300 rows (prune + history); a post writes 1-2.
   The Worker's own 100,000 requests/day are shared with the site, which runs the Worker first on every request. Past a
   limit, calls fail until the reset: the page shows "Offline, retrying…".
-- **Retention.** 100 messages / 7 days, pruned only when someone connects or posts: with no visitors, expired rows stay
-  on disk (an alarm would delete them on time). They hold only what was already public in the room.
+- **Retention.** For good, with no cap (5 GB on the Free plan). IPs and user agents go after 7 days, but only when someone
+  connects or posts: with no visitors they stay on disk (an alarm would clear them on time).
 - **CGNAT.** Per-client limits are per IP, so people behind one carrier NAT share them (8 sockets, 8 posts a minute).

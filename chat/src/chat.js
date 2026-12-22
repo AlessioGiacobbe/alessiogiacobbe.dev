@@ -10,6 +10,7 @@ const CONNS_PER_CLIENT = 8, MAX_CONNS = 256;    // open sockets per client (tabs
 const DUPE_MS = 600_000;                        // the same post again from the same IP within 10 min: refused
 const HELD_PER_IP = 3, HELD_MAX = 30;           // doodles kept back: per IP, and in all (a flood of them would fill the queue)
 const UA_MAX = 200;                             // user agent kept per message (the socket's attachment holds at most 2 KB)
+const REVIEWED = 200;                           // messages on the review page
 const DAY = 86_400_000;
 
 // A second opinion after the word list: Llama Guard 3 on Workers AI (binding AI) reads the name and the text. Unsafe in a
@@ -136,7 +137,7 @@ export class ChatRoom extends DurableObject {
         server.serializeAttachment({ client, cc, ip, ua: (request.headers.get('User-Agent') ?? '').slice(0, UA_MAX), tokens: CONN_BURST, at: Date.now() });
         this.prune();
         // the history: what's approved, plus this IP's own doodles still waiting (its sender sees them as posted)
-        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id`, ip).toArray().map(thaw) });
+        send(server, { type: 'hello', cc, messages: this.sql.exec(`SELECT ${PUBLIC} FROM messages WHERE held IS NULL OR ip = ? ORDER BY id DESC LIMIT ?`, ip, HISTORY).toArray().reverse().map(thaw) });
         this.online();
         return new Response(null, { status: 101, webSocket: socket });
     }
@@ -162,7 +163,7 @@ export class ChatRoom extends DurableObject {
         const doodle = post.doodle && JSON.stringify(post.doodle);
         if (this.sql.exec('SELECT 1 FROM messages WHERE ip = ? AND text = ? AND doodle IS ? AND ts > ? LIMIT 1', conn.ip, post.text, doodle, now - DUPE_MS).toArray().length) return send(ws, { type: 'error', code: 'dupe', ref });
         if (post.doodle) {
-            const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1', conn.ip).one();
+            const { mine, total } = this.sql.exec('SELECT COUNT(*) FILTER (WHERE ip = ?) AS mine, COUNT(*) AS total FROM messages WHERE held = 1 AND ts > ?', conn.ip, now - TTL).one();
             if (mine >= HELD_PER_IP || total >= HELD_MAX) return send(ws, { type: 'error', code: 'rate', ref, retry: 60 });
         }
         if (await unsafe(this.env.AI, post.text ? `${post.nick}: ${post.text}` : post.nick)) return send(ws, { type: 'error', code: 'rude', ref });
@@ -192,7 +193,7 @@ export class ChatRoom extends DurableObject {
     // admin (handleChat checks the token or the review page's signature): every message with who sent it, the kept-back
     // ones first; approve one, delete one, or all
     everything() {
-        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua, held FROM messages ORDER BY held IS NULL, id DESC`).toArray().map(thaw);
+        return this.sql.exec(`SELECT ${PUBLIC}, ip, ua, held FROM messages ORDER BY held IS NULL, id DESC LIMIT ?`, REVIEWED).toArray().map(thaw);
     }
 
     approve(id) {
@@ -222,9 +223,29 @@ export class ChatRoom extends DurableObject {
         this.broadcast({ type: 'online', n: this.ctx.getWebSockets().filter(ws => ws !== leaving).length });
     }
 
-    // the last HISTORY messages from the last TTL
+    // messages stay for good; who sent them (IP, user agent) is forgotten after TTL
+    // ponytail: nothing caps the table. The posting limits keep it slow to fill 5 GB: cap it by count if it ever grows
     prune(now = Date.now()) {
-        this.sql.exec('DELETE FROM messages WHERE ts < ? OR id <= (SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?)', now - TTL, HISTORY);
+        this.sql.exec('UPDATE messages SET ip = NULL, ua = NULL WHERE ts < ? AND (ip IS NOT NULL OR ua IS NOT NULL)', now - TTL);
+    }
+
+    // point-in-time recovery (pastOf): from its next start the room is as it was at `to` (a time or a bookmark); returns the
+    // bookmark that undoes it
+    async rewind(to) {
+        const { storage } = this.ctx;
+        return storage.onNextSessionRestoreBookmark(typeof to === 'number' ? await storage.getBookmarkForTime(to) : to);
+    }
+
+    restart() {
+        this.ctx.abort('rewind');
+    }
+
+    // messages from the past, back where they were (one still here is left alone)
+    putBack(rows) {
+        let n = 0;
+        for (const m of rows) n += this.sql.exec('INSERT OR IGNORE INTO messages (id, ts, nick, text, doodle, cc, held) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+            m.id, m.ts, m.nick, m.text, m.doodle && JSON.stringify(m.doodle), m.cc, m.held ? 1 : null).toArray().length;
+        return n;
     }
 
     // ms this client still has to wait before posting (0: it may, and the post is counted)
@@ -274,12 +295,44 @@ export async function sign(token, id) {
 }
 const signed = async (env, id, s) => /^\d{1,15}$/.test(id ?? '') && same(await sign(env.CHAT_ADMIN_TOKEN, id), s);
 
+// The room's messages as they were at `at`: it goes back, they're read, and it returns to now (the visitors' sockets drop and
+// reconnect; what's posted in those seconds is lost). `room()`: a fresh stub, as a restart breaks the one in hand
+export async function pastOf(room, at) {
+    const restart = () => room().restart().catch(() => {});   // (it throws: that's the abort)
+    const now = await room().rewind(at);
+    console.log('chat rewind, back to now with', now);
+    try {
+        await restart();
+        return await room().everything();
+    } finally {
+        for (let i = 0; ; i++) {
+            try { await room().rewind(now); await restart(); break; } catch (e) { if (i === 4) throw new Error(`the room is still in the past: rewind it to ${now} (${e.message})`); }
+        }
+    }
+}
+
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = ts => new Date(ts).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 
+// POST ?past=0&s= (from the review page): a day's messages, at noon UTC, that aren't in the room now, to pick the ones to put back
+async function past(env, room, day, s) {
+    const at = Date.parse(`${day}T12:00:00Z`);
+    if (!(at < Date.now() && at > Date.now() - 30 * DAY)) return new Response('Un giorno degli ultimi 30', { status: 400 });
+    const here = new Set((await room().everything()).map(m => m.id));
+    const rows = (await pastOf(room, at)).filter(m => !here.has(m.id));
+    const items = await Promise.all(rows.map(async ({ ip, ua, ...m }) => `<li class="${m.held ? 'held' : ''}"><label><input type="checkbox" name="m" value="${esc(JSON.stringify(m))}"> <b>${esc(m.nick)}</b> ${esc(m.cc ?? '??')} · ${when(m.ts)} · #${m.id}${m.held ? ' · <em>trattenuto</em>' : ''}
+${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<img src="data:image/png;base64,${(await doodlePng(bitmap(m.doodle))).toBase64()}" width="256" height="192" alt="">` : ''}</label></li>`));
+    return page(`Chat: ${day}`, `<h1>Com'era il ${esc(day)}</h1>${rows.length ? `<form method="post" action="/api/chat?back=0&amp;s=${esc(s)}"><ol>${items.join('')}</ol><button>Ripristina i selezionati</button></form>` : '<p>Niente che non ci sia già.</p>'}`);
+}
+
+const page = (title, body) => new Response(`<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${title}</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;margin:24px auto;max-width:560px;padding:0 16px}ol{padding:0}li{list-style:none;border:1px solid #ccc;border-radius:8px;padding:12px;margin:0 0 16px}
+img{display:block;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button,input{font:inherit;padding:6px 14px}li.held{border-color:#b3261e;background:#fff7f6}</style>
+${body}`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+
 // GET ?review=<id>&s=<signature>: every message with who sent it (country, IP, user agent) and a delete button; the doodles
 // kept back first, with an approve button too
-async function review(env, room, origin) {
+async function review(env, room, origin, id) {
     const rows = await room.everything(), held = rows.filter(m => m.held).length;
     const items = await Promise.all(rows.map(async m => {
         const s = await sign(env.CHAT_ADMIN_TOKEN, m.id);
@@ -287,11 +340,8 @@ async function review(env, room, origin) {
 ${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.doodle ? `<img src="data:image/png;base64,${(await doodlePng(bitmap(m.doodle))).toBase64()}" width="256" height="192" alt="">` : ''}
 ${m.held ? `<form method="post" action="${origin}/api/chat?ok=${m.id}&amp;s=${s}"><button>Approva</button></form> ` : ''}<form method="post" action="${origin}/api/chat?no=${m.id}&amp;s=${s}"><button>Elimina</button></form></li>`;
     }));
-    const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Chat: ${held} trattenuti, ${rows.length - held} pubblicati</title>
-<style>body{font:15px/1.4 system-ui,sans-serif;margin:24px auto;max-width:560px;padding:0 16px}ol{padding:0}li{list-style:none;border:1px solid #ccc;border-radius:8px;padding:12px;margin:0 0 16px}
-img{display:block;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}small{color:#666;word-break:break-all}p{margin:8px 0}form{display:inline}button{font:inherit;padding:6px 14px}li.held{border-color:#b3261e;background:#fff7f6}</style>
-<h1>${held} trattenuti, ${rows.length - held} pubblicati</h1>${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente.</p>'}`;
-    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    const search = id === '0' ? `<form method="post" action="/api/chat?past=0&amp;s=${await sign(env.CHAT_ADMIN_TOKEN, 0)}"><p>Cerca com'era il <input type="date" name="day" required> <button>Cerca</button></p></form>` : '';
+    return page(`Chat: ${held} trattenuti, ${rows.length - held} pubblicati`, `<h1>${held} trattenuti, ${rows.length - held} pubblicati</h1>${search}${rows.length ? `<ol>${items.join('')}</ol>` : '<p>Niente.</p>'}`);
 }
 
 // The chat's one route (mount it at /api/chat):
@@ -299,13 +349,15 @@ img{display:block;border:1px solid #ddd;image-rendering:pixelated;margin:8px 0}s
 //   GET ?review=<n>&s=<sig>      admin (id 0, from the page's admin mode): every message, who sent it, the doodles kept back first
 //   POST ?ok=<n>&s=<sig>         admin: approve message n (it goes to the room)
 //   POST ?no=<n>&s=<sig>         admin: delete message n
+//   POST ?past=0&s=<sig>         admin: the messages of a day of the last 30 (form: day), to pick from
+//   POST ?back=0&s=<sig>         admin: put the picked ones back (form: m, a message's JSON, one or more)
 //   DELETE ?id=<n>               admin: delete message n
 //   DELETE                       admin: delete everything
 export async function handleChat(request, env) {
     const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('lobby'));
     const url = new URL(request.url), q = url.searchParams;
     if (request.method === 'GET') {
-        if (q.has('review')) return (await signed(env, q.get('review'), q.get('s'))) ? review(env, room, url.origin) : new Response('Unauthorized', { status: 401 });
+        if (q.has('review')) return (await signed(env, q.get('review'), q.get('s'))) ? review(env, room, url.origin, q.get('review')) : new Response('Unauthorized', { status: 401 });
         if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
         // the room gets the visitor's country from here (set, so a client can't choose it)
         const headers = new Headers(request.headers);
@@ -313,8 +365,15 @@ export async function handleChat(request, env) {
         return room.fetch(new Request(request, { headers }));
     }
     if (request.method === 'POST') {   // the review page's buttons
-        const id = q.get('ok') ?? q.get('no');
+        const id = q.get('ok') ?? q.get('no') ?? q.get('past') ?? q.get('back');
         if (!(await signed(env, id, q.get('s')))) return new Response('Unauthorized', { status: 401 });
+        if (q.has('past') || q.has('back')) {   // (the whole room's: only with the whole queue's signature)
+            if (id !== '0') return new Response('Unauthorized', { status: 401 });
+            const form = await request.formData();
+            if (q.has('past')) return past(env, () => env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('lobby')), form.get('day'), q.get('s'));
+            await room.putBack(form.getAll('m').map(m => JSON.parse(m)));
+            return Response.redirect(`${url.origin}/api/chat?review=0&s=${q.get('s')}`, 303);
+        }
         await (q.has('ok') ? room.approve(Number(id)) : room.remove(Number(id)));
         return Response.redirect(`${url.origin}/api/chat?review=${id}&s=${q.get('s')}`, 303);
     }

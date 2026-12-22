@@ -30,8 +30,8 @@ export const NICK_MAX = 16;
 // a nickname is ASCII letters and digits, Latin-1 accented letters (no look-alike scripts), space, _ . -
 export const NICK_CHARS = /[^A-Za-z0-9À-ÖØ-öø-ÿ _.-]/g;  // what's dropped
 export const MAX_FRAME = 24576;         // characters in one WebSocket frame (a post with the fullest doodle is ~22k)
-export const HISTORY = 100;             // messages kept
-export const TTL = 7 * 24 * 3600 * 1000; // and for at most a week
+export const HISTORY = 100;             // the last ones, sent on connect (all are kept)
+export const TTL = 7 * 24 * 3600 * 1000; // how long a sender's IP and user agent are kept
 
 // one line of plain text: whitespace runs become one space; control and format characters go (bidi overrides,
 // zero-width spaces...) except the zero-width joiner emoji need; at most two combining marks in a row
