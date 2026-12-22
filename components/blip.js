@@ -8,6 +8,8 @@ const NOTES = {
     select: [[0, 0.045, 988], [0.05, 0.07, 1319]],    // two quick notes, going up
     back: [[0, 0.09, 784, 392]],                      // one note, falling
     toggle: [[0, 0.05, 1047]],                        // a mid blip
+    shutter: [[0, 0.025, 2637, 330], [0.06, 0.04, 1760, 165]],    // the camera's: a click, and its return
+    print: [[0, 0.03, 110, 92], [0.035, 0.025, 82, 74]],          // the printer, a few lines of paper: a low buzz
 };
 
 // a pulse wave of duty d, from its harmonics

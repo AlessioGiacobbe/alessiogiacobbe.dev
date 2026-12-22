@@ -14,6 +14,7 @@ import { BACKDROPS, DEFAULT_BACKDROP } from '../components/backdrop';
 const ChatSection = lazy(() => import('../components/ChatSection'));
 const Fireworks = lazy(() => import('../components/Fireworks'));
 const GameBoyScreen = lazy(() => import('../components/GameBoyScreen'));   // and the Game Boy's screen, when it's the console
+const Print = lazy(() => import('../components/GameBoyCamera').then(({ Print }) => ({ default: Print })));
 const FIREWORKS = /\/fireworks$/;   // /fireworks and /it/fireworks
 
 const EMAIL = 'giacobbealessio@gmail.com';
@@ -105,6 +106,7 @@ const titleOf = bytes => {
 };
 // a dropped game's cartridge, in `slots` as the jobs' are: two of them, taking turns, so a new one goes in as the last comes out
 const GAME = JOBS.length;
+const CAMERA = GAME + 2;   // and the camera's
 
 function Contacts({ t, lang }) {
     return (
@@ -156,6 +158,10 @@ export default function Home({ path }) {
     const [volume, setVolume] = useState(1);     // set on a Game Boy's volume wheel (or slider), for the visit
     const lure = useRef(null);
     const [note, setNote] = useState(null);
+    // the link cable on a Game Boy (Handheld's `onLink`): what its screen shows of it, and the console at the other end
+    const [link, setLink] = useState(null);
+    const onLink = useCallback((state, i) => setLink(state && { state, to: ROWS[ROW.gb].names[i] }), []);
+    const unlink = useCallback(() => press('unplug'), []);
     // without WebGL the screens are a plain page, one that scrolls (on iOS index.html's `edge` holds it still for the scene)
     useEffect(() => { if (noGL) document.documentElement.classList.remove('edge'); }, [noGL]);
     const [ready, setReady] = useState(false);          // the 3D scene is loaded and drawing
@@ -165,12 +171,19 @@ export default function Home({ path }) {
     const [slots, setSlots] = useState({});
     const card = slots[shell] ?? -1;
     const rom = cart && card === cart.i && (seated === cart.i || noGL) ? cart : null;
+    // the camera's cartridge is in, seated, its view open: its viewfinder is on the screen. `photos`: those it took,
+    // printed on the page, to hang around on it ({ shades, at, done }: `done` once it's all out), for the visit
+    const shooting = card === CAMERA && (seated === CAMERA || noGL) && view === 'camera';
+    const [photos, setPhotos] = useState([]);
+    const printed = useCallback(() => setPhotos(all => all.map(p => ({ ...p, done: true }))), []);   // (one prints at a time)
+    const [wall, setWall] = useState([]);   // those hung in the scene (components/wall.js)
+    const photoKeys = useMemo(() => [t('gb.camera.save'), t('gb.camera.dismiss')], [t]);
     const setCard = useCallback(i => setSlots(all => ({ ...all, [shell]: i })), [shell]);
     const shellSlots = useMemo(() => ROWS.map(r => r.names.map(name => slots[name] ?? -1)), [slots]);
     const picks = useMemo(() => ROWS.map(r => r.names.indexOf(shells[r.name])), [shells]);
     const [backdrop, setBackdrop] = useState(DEFAULT_BACKDROP);
     const [browsing, setBrowsing] = useState(false);   // picking a console in the carousel (themes view)
-    const chips = !!rom && open && kind !== 'ds' && !browsing;   // the game's chips are wanted
+    const chips = (!!rom || shooting) && open && kind !== 'ds' && !browsing;   // the game's chips are wanted
     const [centre, setCentre] = useState({ k: 0, i: 0 });   // the console in the carousel's middle: its row and colour
     const [nick, setNick] = useState('');              // the visitor's name in the chat (set in the themes view)
     const [chatTop, setChatTop] = useState(null);      // the top screen's area that shows the chat's history
@@ -201,7 +214,15 @@ export default function Home({ path }) {
     const kinds = useMemo(() => ROWS.map(r => ({ name: r.name, shells: r.list, shellNames: r.names.map(name => t(`colors.${name}`)) })), [t]);
     const go = useCallback(key => { press('btn_a'); setView(key); }, []);
     // a card goes in (dropped on the console, or tapped in the list): its story opens on the screens
-    const insert = useCallback(i => { press('btn_a'); setCard(i); setView('work'); setOpen(true); }, [setCard]);
+    const insert = useCallback(i => { press('btn_a'); setCard(i); setView(i === CAMERA ? 'camera' : 'work'); setOpen(true); }, [setCard]);
+    // there's one camera: called in beside this console, it's in no other
+    useEffect(() => {
+        if (view !== 'camera' || browsing) return;
+        setSlots(all => {
+            const other = Object.keys(all).find(name => name !== shell && all[name] === CAMERA);
+            return other ? { ...all, [other]: -1 } : all;
+        });
+    }, [view, shell, browsing]);
     const back = useCallback(() => { press('btn_b'); setView('menu'); }, []);
     // the switch slides first, then the console goes off (or on)
     const toggle = useCallback(() => { press('power'); setTimeout(() => setOpen(o => !o), 160); }, []);
@@ -238,13 +259,13 @@ export default function Home({ path }) {
     // the console's buttons, clicked on the model: the cheat code first. A game running, they're its buttons, held until
     // the pointer lets go (a few frames at least)
     const pressed = useCallback((name, dir) => {
-        const gb = game.current, key = gb && GAME_PAD[name === 'dpad' ? dir : name];
+        const gb = !link && game.current, key = gb && GAME_PAD[name === 'dpad' ? dir : name];
         if (!gb) return cheat(name === 'dpad' ? dir : name.replace('btn_', '')) || button(name, dir);
         if (!key) return;
         gb.press(key, true);
         const at = performance.now();
         addEventListener('pointerup', () => setTimeout(() => game.current === gb && gb.press(key, false), Math.max(0, 80 - (performance.now() - at))), { once: true });
-    }, [cheat, button]);
+    }, [cheat, button, link]);
     const flash = useCallback(key => {
         setNote(key);
         press('shake');   // (it only says no: the console shakes its head)
@@ -297,7 +318,7 @@ export default function Home({ path }) {
                 const i = GAME + (drops.current++ % 2);
                 setCart({ data, title: titleOf(bytes) || file.name.replace(/\.gbc?$/i, ''), art: box ?? art, box: !!box, cgb: !!(bytes[0x143] & 0x80), at, i });
                 // in this console, out of any other (it's the one cartridge)
-                setSlots(all => ({ ...Object.fromEntries(Object.entries(all).filter(([, v]) => v < GAME)), [shell]: i }));
+                setSlots(all => ({ ...Object.fromEntries(Object.entries(all).filter(([, v]) => v < GAME || v === CAMERA)), [shell]: i }));
                 if (!open) toggle();
             }, () => flash('bad'));
         };
@@ -395,6 +416,7 @@ export default function Home({ path }) {
         setRow(name);
         setShells(all => ({ ...all, [name]: names[i] }));
         setBrowsing(false);
+        if (name === 'ds') setView(v => (v === 'camera' ? 'menu' : v));   // (the camera is the Game Boys')
         try {
             localStorage.setItem('ds-kind', name);
             localStorage.setItem(`${name}-shell`, names[i]);
@@ -411,7 +433,8 @@ export default function Home({ path }) {
             if (fw) return;   // the fireworks have their own keys
             if (e.target.closest?.('input, textarea')) return;   // typing (the chat) is just typing
             // a game running: arrows, X (A), Z (B), Enter (Start), Shift or Backspace (Select) are its buttons, down and up
-            if (game.current && GAME_KEYS[e.key]) {
+            // (not while the link cable has the screen: the game waits)
+            if (game.current && !link && GAME_KEYS[e.key]) {
                 e.preventDefault();
                 if (!e.repeat) game.current.press(GAME_KEYS[e.key], true);
                 return;
@@ -427,7 +450,7 @@ export default function Home({ path }) {
             }
             // the Game Boy's screen takes them as its buttons: arrows the d-pad, Enter A, Esc B
             if (kind !== 'ds') {
-                const name = ARROWS[e.key] ? 'dpad' : { Enter: 'btn_a', Escape: 'btn_b' }[e.key];
+                const name = ARROWS[e.key] ? 'dpad' : { Enter: 'btn_a', Escape: 'btn_b', ...(link && { z: 'btn_b', Z: 'btn_b' }) }[e.key];   // (Z: a game's B)
                 if (!name) return;
                 e.preventDefault();
                 press(name, ARROWS[e.key], e.repeat);
@@ -448,7 +471,7 @@ export default function Home({ path }) {
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('keyup', onKeyUp);
         };
-    }, [button, browsing, centre, pickShell, fw, cheat, kind]);
+    }, [button, browsing, centre, pickShell, fw, cheat, kind, link]);
 
     // the system menu: a long slot panel, two app panels side by side, a second slot, small icons at the bottom
     const panel = (key, className, children, i) => (
@@ -465,10 +488,10 @@ export default function Home({ path }) {
         <>
             <h1 className="visually-hidden">Alessio Giacobbe</h1>
 
-            {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} kinds={kinds} kind={ROW[row]} picks={picks} working={view === 'work'} chatting={view === 'chat'} browsing={browsing}
+            {!noGL && <Handheld top={top} bottom={bottom} open={open} talking={talking} kinds={kinds} kind={ROW[row]} picks={picks} working={view === 'work' || view === 'camera'} shooting={view === 'camera'} photos={wall} photoKeys={photoKeys} chatting={view === 'chat'} browsing={browsing}
                 cards={cards} card={card} slots={shellSlots} backdrop={backdrop} paused={fwShown} lure={lure} game={cart}
                 onToggle={toggle} onButton={pressed} onPickShell={pickShell} onBrowse={browseShells}
-                onCentre={onCentre} onInsert={insert} onSeated={setSeated} onLit={setLit} volume={volume} onVolume={setVolume} onReady={setReady} onFail={setNoGL} />}
+                onCentre={onCentre} onInsert={insert} onSeated={setSeated} onLit={setLit} volume={volume} onVolume={setVolume} onLink={onLink} onReady={setReady} onFail={setNoGL} />}
 
             {/* while three.js and the model load: where the console will be, it's powering on (clear of the window's top and
                 bottom: on iOS a fixed element there turns Safari's bars opaque) */}
@@ -491,14 +514,14 @@ export default function Home({ path }) {
             {/* a game on the Game Boy: its sound, and out (and its keys, for a keyboard). Always there: they settle in
                 once the caption above has left (`--i` from 5: 200ms later), and leave the way they came */}
             <div inert={!chips} className="pointer-events-none fixed inset-x-0 bottom-[6vh] z-10 flex items-center justify-center gap-2 px-4">
-                {[[() => setMuted(m => !m), muted ? FiVolumeX : FiVolume2, t('gb.sound'), { 'aria-pressed': !muted }], [() => { press('btn_a'); setCard(-1); }, FiUpload, t('gb.eject_game')]].map(([onClick, Icon, label, props], i) => (
+                {[[() => setMuted(m => !m), muted ? FiVolumeX : FiVolume2, t('gb.sound'), { 'aria-pressed': !muted }], [() => { press('btn_a'); setCard(-1); }, FiUpload, t(!rom && view === 'camera' ? 'gb.camera.eject' : 'gb.eject_game')]].map(([onClick, Icon, label, props], i) => (
                     <button key={i} type="button" onClick={onClick} {...props} style={{ '--i': i + 5 }}
                         className={`${chips ? 'settle' : 'leave'} pointer-events-auto flex items-center gap-1.5 rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm font-bold text-muted shadow-lg`}>
                         <Icon size={14} strokeWidth={2.5} />{label}
                     </button>
                 ))}
                 <div className="hidden md:block">
-                    <p className={`${chips ? 'settle' : 'leave'} rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm font-bold text-muted shadow-lg`} style={{ '--i': 7 }}>{t('gb.controls')}</p>
+                    <p className={`${chips ? 'settle' : 'leave'} rounded-full border border-[#6f757d] bg-white/90 px-4 py-2 text-sm font-bold text-muted shadow-lg`} style={{ '--i': 7 }}>{t(!rom && view === 'camera' ? 'gb.camera.controls' : 'gb.controls')}</p>
                 </div>
             </div>
 
@@ -532,7 +555,8 @@ export default function Home({ path }) {
                                 contacts={{ ...CONTACTS, cv: cvOf(lang) }} keys={gbKeys} noGL={noGL} onOpen={go} onView={setView} onInsert={insert}
                                 onEject={() => { press('btn_a'); setCard(-1); }} onBackdrop={pick('ds-backdrop', setBackdrop)}
                                 onBrowse={() => { press('btn_a'); setBrowsing(true); }} onPower={toggle}
-                                rom={rom} game={game} muted={muted} volume={volume} hold={browsing || fwShown} note={note} onRomFail={() => { setCard(-1); flash('bad'); }} />
+                                rom={rom} game={game} muted={muted} volume={volume} hold={browsing || fwShown || !!link} link={link} onUnlink={unlink} note={note} onRomFail={() => { setCard(-1); flash('bad'); }}
+                                camera={{ i: CAMERA, ready: shooting, hold: browsing || fw, printing: photos.some(p => !p.done), onPrint: p => setPhotos(all => [...all, p]) }} />
                         </Suspense>
                     </Screen>
                 ) : <Screen screenRef={bottom} className="ds-grid">
@@ -588,6 +612,12 @@ export default function Home({ path }) {
                     </nav>
                 </Screen>}
             </div>
+
+            {/* the camera's photos, hung about the page */}
+            {photos.length > 0 && <div className={`gb-photos ${fw ? 'is-away' : ''}`} inert={fw}><Suspense fallback={null}>
+                {photos.map(p => <Print key={+p.at} t={t} photo={p} level={muted ? 0 : volume} onDone={printed} onHang={noGL ? undefined : it => setWall(all => [...all, Object.assign(it, { at: p.at })])}
+                    onDismiss={() => { setPhotos(all => all.filter(o => o.at !== p.at)); setWall(all => all.filter(o => o.at !== p.at)); }} />)}
+            </Suspense></div>}
 
             {/* loaded at /fireworks, the table covers the page from the first paint, until the fireworks are drawn over it */}
             {fw && fwLoaded && !fwShown && <div className="fireworks scene fixed inset-0 z-30" />}

@@ -191,6 +191,29 @@ meanwhile); the model's buttons too (`game`, held until the pointer lets go). So
 gesture, and a drop isn't one: the first click, tap or key anywhere starts it), a Sound and an Eject game chip on the page (muted
 stays for the visit). Paused while the tab is hidden, browsing or at /fireworks; switched off, ejected, a cart put in, or another
 console or colour picked, it stops and is freed (`stop()`); never started on a canvas that's gone. On the DS none of this: a dropped file is the browser's.
+Link cable (`components/cable.js`: rope, plugs, the transfer's clock; `LinkScreen.js`: its LCD; Handheld's block after the stickers
+feeds it each frame): with a Game Boy open in front (not in the work view), the pointer beside it on its port's side (`linkNear`: from its edge
+out, left only well over the console; a tap there, on a touch screen) turns that side out and drops a cable in from above; both go back as it leaves. A plug is `sky`, `free`, in `hand` or in a `port` (`PORTS`: where each
+model's is, measured on the models: the DMG's on its right side, the Color's on its left). `a` goes into the front console (which
+turns that side out, `linkTurn`), then `b` comes down for a neighbour, the guest: the one on the plug's side comes in (`come`,
+`welcome`; without room, as on phones, over the front one's bottom corner). Both in, a make-believe transfer (a loading screen's
+nonsense, `gb.link.send`): the page's `link` (`onLink`: wait, hello, send, done, cut) puts LinkScreen over the menu or a game (held meanwhile),
+the guest's LCD is a small canvas. B, or a plug pulled out, stops it; another console, browsing, off, a card or /fireworks lets it
+all go (`release`). Drawn on the cards' canvas, or the top one while over the lit screen; at rest it doesn't keep the scene at 60.
+Camera (`GameBoyCamera.js`, lazy; the home's `camera` entry, Game Boys only): its cartridge (index `CAMERA`, after the games'; the page's
+`shooting` once it's seated and its view is open; in one console at a time) floats on the right in that view, to drag in or put in with A.
+It's the real one's shell: `public/camera.glb`, fetched when the view first opens (`fetchCamera`; until then an A waits for it), from
+hatchman's GPL-3.0 remodel by `scripts/export_camera.py`, dressed in `cameraCart.js` (the blue one, its sticker typed); its licence goes with it
+(`public/camera.LICENSE.txt`). Keep it like the real one: no made-up details. It goes in facing you (no turning over: the lens and the sticker
+show over the slot), its ball (`eye`) turns after the pointer, and the view draws back and up so it's all in (`tall`, `TALL`, `raise`).
+Seated and its screen lit, it asks for the camera by itself (again when the tab's back; a refusal has a retry), then a mirrored 128x112 viewfinder in four shades (`develop` in
+`gbPhoto.js`: exposure, edges, a 4x4 Bayer dither; checked by `node scripts/check_gb_photo.mjs`), 15 a second. The tracks stop (`stop`) whenever
+it can't be seen: B, eject, off, another cartridge or console, browsing, /fireworks, tab hidden; a grant that comes later is let go at once.
+A takes a photo (not mirrored) and it's printed (`Print`, one for each of the page's `photos`: out of a printer's mouth, an instant photo in dots, the date
+under it), then hung in the scene, on the wall behind the consoles (`wall.js`, its own scene, drawn before theirs; the page's `wall`): by the console in front,
+so it goes with it (smaller in the carousel, away when another's picked); dragged it's on the top canvas, let go it goes on the way it was thrown and is pinned clear of the console (no room for
+that, on a phone: it stays in front). Its save
+(PNG) and delete buttons are drawn on its bottom edge, shown when it's pointed at, tapped or focused (`Print` keeps real ones, for the keyboard; without WebGL it's all DOM). Frames never leave the browser; the photos are there for the visit, nothing is stored.
 Stickers (Game Boys only at load): the head (the head mesh rendered once) on about a third of them (one at least), the speech bubble on one at least, up to two others each, from `designs` in Handheld
 (TopicIcon's icons, which it exports: the logos on clear vinyl cut round them, plus a few printed ones), the printed ones die-cut with a white border; glossy and a little
 domed; one in five, any of them, holographic (`holo`, its own material per design, `foil()`: a diffraction rainbow in bands, added as

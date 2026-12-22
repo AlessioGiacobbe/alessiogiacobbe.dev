@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { BACKDROP_FRAGMENT, BACKDROP_VERTEX, backdropValues } from './backdrop';
 import * as glide from './glide';
 import { icons } from './TopicIcon';
+import { PORTS, makeCable } from './cable';
+import { dressCamera } from './cameraCart';
+import { makeWall } from './wall';
 
 // The handheld is a real model in a three.js scene: a DS Lite (public/ds.glb, exported from Blender by scripts/export_ds.py)
 // or one of two Game Boys (public/dmg.glb, public/gbc.glb, by scripts/export_gb.py), `kinds` listing them in the carousel's
@@ -419,12 +422,12 @@ function buildHead(THREE, data, texture) {
     return { head: new THREE.Group().add(front, back), setJaw };
 }
 
-export default function Handheld({ top, bottom, open, talking, kinds, kind, picks, working, browsing, cards: cardInfo, card, slots, backdrop, chatting, paused, lure, game,
-    volume, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onSeated, onLit, onVolume, onReady, onFail }) {
+export default function Handheld({ top, bottom, open, talking, kinds, kind, picks, working, browsing, cards: cardInfo, card, slots, backdrop, chatting, paused, lure, game, shooting, photos, photoKeys,
+    volume, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onSeated, onLit, onVolume, onLink, onReady, onFail }) {
     const mount = useRef(null);
     const labels = useRef(null), hint = useRef(null);
     const live = useRef({});
-    live.current = { open, talking, kinds, kind, picks, working, browsing, chatting, cardInfo, card, slots, backdrop, paused, lure, game, volume, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onSeated, onLit, onVolume };
+    live.current = { open, talking, kinds, kind, picks, working, browsing, chatting, cardInfo, card, slots, backdrop, paused, lure, game, shooting, photos, photoKeys, volume, onToggle, onButton, onPickShell, onBrowse, onCentre, onInsert, onSeated, onLit, onVolume, onLink };
 
     useEffect(() => {
         const el = mount.current, topEl = top.current, bottomEl = bottom.current;
@@ -877,7 +880,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     const group = new THREE.Group().add(twin);
                     group.visible = false;
                     scene.add(group);
-                    return { P, group, twin, shadow: makeShadow(scene), lift: 0, card: -1 };
+                    return { P, group, twin, shadow: makeShadow(scene), lift: 0, card: -1, come: 0, comeVel: 0 };
                 });
                 const width = Math.max(...twins.map(t => t.P.width));
                 return { k, twins, width, pitch: width, shutHeight: Math.max(...twins.map(t => t.P.shutHeight)) };
@@ -1399,13 +1402,47 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 // out of sight above until a game is dropped: their home too (left at the origin, they'd float into the
                 // middle of the console, and their shadows would cut through its face)
                 for (const c of games) Object.assign(c, { game: true }).pos.copy(c.home.copy(c.away.set(0, 30, CARD_Z)));
-                return [...jobs, ...games];
+                // and the camera, called in by its own view (`shooting`), its model loaded then (`fetchCamera`)
+                const group = new THREE.Group();
+                cardScene.add(group);
+                return [...jobs, ...games, Object.assign(newCard(jobs.length + 2, group, null), { camera: true, ready: false })];
             })() : dsCards;
             const decks = {
                 card: { cards: dsCards, w: CARD_W, h: CARD_H },
                 cart: { cards: carts, w: cartSize.x, h: cartSize.y },
             };
             for (const c of carts) c.shadow.visible = false;
+            // the camera's model (public/camera.glb): its shaders and textures ready before it's seen. Without it (offline)
+            // the camera works all the same, unseen
+            let cameraAsked = false;
+            const fetchCamera = async c => {
+                cameraAsked = true;
+                try {
+                    const data = await fetch('/camera.glb').then(r => r.arrayBuffer());
+                    const model = dressCamera(THREE, (await loader.parseAsync(data, '')).scene, { fonts, grain, occlude: occlude({ value: 1 }), anisotropy });
+                    if (disposed) return;
+                    // it stops with the ledge under its sticker on the slot's mouth, a cartridge's length in
+                    model.position.y = cartSize.y / 2 + 0.02;
+                    model.traverse(o => { for (const key of ['map', 'aoMap']) if (o.material?.[key]) for (const r of [gl, pen]) r.initTexture(o.material[key]); });
+                    await Promise.all([gl.compileAsync(model, camera, cardScene), pen.compileAsync(model, camera, penScene)]);
+                    c.group.add(model);
+                    c.eye = model.getObjectByName('eye');
+                } catch {}
+                c.ready = true;
+            };
+
+            // the Game Boys' link cable (cable.js): dangling on its port's side while the pointer's there (`linkNear`), then from this console's
+            // port to a neighbour's (`guestSide`: which one, 1 right, -1 left; `linkTurn` turns the port's side out)
+            const cable = makeCable(THREE, { motion, dragZ: DRAG_Z, onIn: (guest, point, went) => (guest ? guestKick = went ? -1.5 : 1 : bump(point, went ? 1.2 : 0.5)) });
+            cardScene.add(cable.group);
+            const mouse = window.matchMedia('(pointer: fine)').matches;   // (with reduced motion too)
+            let guestSide = 1, guestKick = 0, linkTurn = 0, linkTurnVel = 0, linkSaid = null, plugHover = null, linkNear = false;
+            const guestOf = side => (((current + side) % ROWS[activeK].twins.length) + ROWS[activeK].twins.length) % ROWS[activeK].twins.length;
+            // the camera's photos, on the wall behind (wall.js); `photoAct`: what a click on one's buttons does
+            const wall = makeWall(THREE, { motion, halo: haloTexture, env, penScene, renderers: [gl, pen], anisotropy, font: fonts.body });
+            let photoAct = null;
+            const toPx = v => { v.project(camera); return new THREE.Vector2(((v.x + 1) / 2) * viewW, ((1 - v.y) / 2) * viewH); };
+            const plugUnder = touch => cable.under(((ndc.x + 1) / 2) * viewW, ((1 - ndc.y) / 2) * viewH, toPx, touch);
 
             // the screens' DOM, adopted into the 3D layer and handed back on cleanup
             const homes = [topEl.parentNode, bottomEl.parentNode];
@@ -1428,7 +1465,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             // up from the bottom edge. Sized to the view at their depth; away (other views), out past the view's corner nearest
             // each (its side, for one level with the centre), where they come in from
             const layout = () => {
-                const cards = deck.cards.filter(c => !c.game), cw = deck.w, ch = deck.h;
+                const cards = deck.cards.filter(c => !c.game && !c.camera), cw = deck.w, ch = deck.h;
                 // half the window at the cards' depth (on iOS the canvas runs on under the bars: only the window counts)
                 const half = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - CARD_Z);
                 edgeW = half * camera.aspect;
@@ -1454,6 +1491,20 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         c.roll = -t * 0.35;
                     });
                 }
+                // the camera: alone on the right, or (no room) peeking up at the bottom right
+                const eye = deck.cards.find(c => c.camera);
+                if (eye) {
+                    eye.size = hand ? 0.8 : Math.min(1.15, room / (cw * 1.2));
+                    // (its middle is its cartridge's: the ball stands well above it, and behind: over the console, further in front,
+                    // along the line of sight)
+                    if (hand) {
+                        const { y, z } = camera.position, r = (z - CARD_Z - 1.2) / (z - CARD_Z);
+                        eye.home.set((edgeW - cw * 0.5) * r, y + (-edgeH - ch * 0.12 - y) * r, CARD_Z + 1.2);
+                    }
+                    else eye.home.set(A.width / 2 + 0.15 + room / 2, -0.6 * eye.size, CARD_Z);
+                    eye.roll = hand ? 0.12 : -0.06;
+                    cards.push(eye);
+                }
                 cards.forEach(c => c.away.set(c.home.x + Math.sign(c.home.x) * edgeW * 1.5, c.home.y + Math.sign(c.home.y) * edgeH * 1.5, c.home.z));
                 if (!placed) cards.forEach(c => c.pos.copy(c.away));
                 placed = true;
@@ -1464,11 +1515,14 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             // console's (the browsed row's while browsing)
             let viewW = 1, viewH = 1, viewSeen = 1, lift = 0, beside = 1, besideRoom = false, eyeY = 0, strip = 1;
             let framed = 0, frameK = 0, frameVel = 0;
+            // with the camera in, a Game Boy is a ball and a half taller: further away and lower (`raise`, sprung), all in view
+            let tall = false, raise = 0, raiseVel = 0;
+            const TALL = 1.45, fitOf = name => (tall ? Math.min(fits[name], (viewSeen * 0.92) / (PARTS[name].openHeight + TALL)) : fits[name]);
             const fits = {}, rowFits = [];
             // each screen element takes its on-screen pixel size so text rasterises 1:1, and zooms its layout (320x240 on the DS,
             // 160x144 on a Game Boy) to fit
             const sizeScreens = () => {
-                const [uw, uh] = A.ui, L = Math.round(fits[A.name] * A.sw);
+                const [uw, uh] = A.ui, L = Math.round(fitOf(A.name) * A.sw);
                 for (const [key, element] of [['bottom', bottomEl], ['top', topEl]]) {
                     const m = A.marks[key];
                     if (!m) continue;
@@ -1482,7 +1536,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 // the camera sees the whole canvas at k px per unit (at the device's depth), lowered or raised so the device
                 // sits in the window's middle. Not a view offset: CSS3DRenderer stretches the screens by one that isn't uniform
                 camera.aspect = viewW / viewH;
-                camera.position.set(0, (eyeY = (lift + viewSeen / 2 - viewH / 2) / k), viewH / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
+                camera.position.set(0, (eyeY = (lift + viewSeen / 2 - viewH / 2) / k + raise), viewH / (2 * k * Math.tan((camera.fov * Math.PI) / 360)));
                 camera.updateProjectionMatrix();
                 // /fireworks: the camera goes down this far (the window's height and more), so the console leaves at the top
                 strip = (1.3 * viewSeen) / k;
@@ -1739,7 +1793,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 spinBy(s, d * 0.003);
             };
             // (on a touch screen, a sticker in hand isn't a page to pinch)
-            const noPinch = e => { if (peeling) e.preventDefault(); };
+            const noPinch = e => { if (peeling || cable.held || wall.held) e.preventDefault(); };
             // all of it off: it goes to the hand (the top canvas, in front of everything), its size as it was
             const toHand = s => {
                 snapshot(s);
@@ -2058,7 +2112,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     swipe.lastT = t;
                 }
                 if (peeling) peeling.moved = Math.max(peeling.moved, Math.hypot(e.clientX - peeling.x, e.clientY - peeling.y));
-                if (grab || peeling || e.pointerType !== 'touch') setNdc(e);
+                wall.move(e);
+                if (grab || peeling || cable.held || wall.held || e.pointerType !== 'touch') setNdc(e);
                 if (e.pointerType !== 'touch') pointer.inside = true;
             };
             // which console is under the pointer: its row and colour
@@ -2088,6 +2143,18 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     e.stopPropagation();
                     swallow = true;
                     return editing.done(true);
+                }
+                // a plug of the link cable
+                if (cable.out && !peeling && !grab && !cable.held && (e.target === gl.domElement || topEl.contains(e.target) || bottomEl.contains(e.target))) {
+                    setNdc(e);
+                    const plug = plugUnder(e.pointerType === 'touch');
+                    if (plug) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        swallow = true;
+                        raycaster.setFromCamera(ndc, camera);
+                        return cable.grab(plug, e.pointerId, raycaster.ray.intersectPlane(dragPlane, at) ?? at);
+                    }
                 }
                 // on the volume: a drag up and down sets it
                 if (onVol && !peeling) {
@@ -2137,6 +2204,15 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     swallow = true;
                     return startPeel(sticker, e);
                 }
+                // a photo on the wall: its buttons, or it's picked up
+                const onScreens = topEl.contains(e.target) || bottomEl.contains(e.target);
+                if (e.target === gl.domElement || onScreens) wall.point(raycaster, () => onScreens || consoleUnder());
+                if ((e.target === gl.domElement || onScreens) && wall.down(raycaster, e)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    swallow = true;
+                    return;
+                }
                 if (topEl.contains(e.target) || bottomEl.contains(e.target)) {
                     const glass = raycaster.intersectObject(A.model, true)[0];
                     if (glass) { bump(glass.point, 0.6); tapped = performance.now(); }
@@ -2154,6 +2230,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 if (!hit) {
                     const body = raycaster.intersectObject(A.model, true)[0];
                     if (body) bump(body.point, 0.6);
+                    // (a finger doesn't hover: a tap beside the console, on its port's side, calls the link cable)
+                    else if (e.pointerType === 'touch' && live.current.open && ndc.x * (PORTS[A.name]?.side ?? 0) > 0.1) cable.call(performance.now());
                 }
                 if (!live.current.open) return live.current.onToggle?.(); // shut: a click anywhere opens it
                 if (!hit) return;
@@ -2168,6 +2246,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             };
             const onUp = e => {
                 if (volDrag) { volDrag = null; return; }
+                if (cable.held) { if (e.pointerId === cable.held.id) cable.drop(); return; }
+                photoAct = wall.up();
                 if (twist && e?.pointerId === twist.id) { twist = null; return; }
                 if (peeling) return endPeel();
                 if (swipe) {
@@ -2220,6 +2300,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 swallow = false;
                 e.preventDefault();
                 e.stopPropagation();
+                photoAct?.();
+                photoAct = null;
             };
 
             // it floats: a knock at a point (world) pushes it back there, and it springs back (`kick`, settled in the tick)
@@ -2249,6 +2331,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 const { name, dir, held } = e.detail;
                 // a file it won't take: it shakes its head
                 if (name === 'shake') { if (motion) kick.w.y += 1.5; return; }
+                if (name === 'unplug') return cable.release();   // (B, while the cable has the screen)
                 if (live.current.browsing) {
                     if (name !== 'dpad') return;
                     if (dir === 'up' || dir === 'down') toward(dir === 'up' ? -1 : 1);
@@ -2366,7 +2449,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 const watched = [open, working, L.card, L.chatting, browse, targetK, target, L.backdrop, talking];
                 if (watched.some((v, i) => v !== props[i])) { props = watched; stirred = now; }
                 const fw = glide.at(now);
-                const still = now - stirred > STILL && now - born > 6000 && spin === 1 && !phase && !grab && !swipe && !peeling && !stickers.some(st => st.state !== 'on' || st.f > 0.001) && !talking && (fw === 0 || fw === 1);
+                const still = now - stirred > STILL && now - born > 6000 && spin === 1 && !phase && !grab && !swipe && !peeling && !cable.moving && !wall.moving && !stickers.some(st => st.state !== 'on' || st.f > 0.001) && !talking && (fw === 0 || fw === 1);
                 // about 60 frames a second at most (on a 120 Hz screen every other refresh: twice that would only double
                 // the work), 30 at rest
                 if (now - last < (still ? 28 : 10)) return;
@@ -2410,9 +2493,13 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 } else reported = '';
                 [row, rowVel] = motion ? spring(row, rowVel, browse ? browseRow : targetK, 60, 12) : [browse ? browseRow : targetK, 0];
                 // the camera's scale, springing to the browsed console's (or the front one's)
-                const frameGoal = browse ? rowFits[browseRow] : fits[ROWS[targetK].twins[target].P.name];
+                const withCamera = !browse && (!working || !!L.shooting) && !!deck.cards[wanted]?.camera && targetK === activeK && target === current;
+                if (withCamera !== tall) { tall = withCamera; sizeScreens(); }
+                const frameGoal = browse ? rowFits[browseRow] : fitOf(ROWS[targetK].twins[target].P.name);
+                const raiseGoal = tall ? clamp(A.openHeight / 2 + TALL - (viewSeen * 0.48) / frameGoal, TALL / 2) : 0, raised = raise;
+                [raise, raiseVel] = motion ? spring(raise, raiseVel, raiseGoal, 50, 14) : [raiseGoal, 0];
                 [frameK, frameVel] = motion ? spring(frameK, frameVel, frameGoal, 50, 14) : [frameGoal, 0];
-                if (Math.abs(frameK - framed) > framed * 1e-4) frameAt(frameK);
+                if (Math.abs(frameK - framed) > framed * 1e-4 || Math.abs(raise - raised) > 1e-4) frameAt(frameK);
                 // the row shrinks once it's shut, and grows back (the picked one in front) before it opens
                 const zoomGoal = browse && s === 0 ? SMALL : 1;
                 [zoom, zoomVel] = motion ? spring(zoom, zoomVel, zoomGoal, 70, 10) : [zoomGoal, 0];
@@ -2442,7 +2529,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         }
                     }
                 }
-                if (L.card !== lastCard && targetK === activeK && target === current) wanted = lastCard = L.card;
+                if (L.shooting && !cameraAsked && decks.cart.cards.at(-1).camera) fetchCamera(decks.cart.cards.at(-1));
+                if (L.card !== lastCard && targetK === activeK && target === current && deck.cards[L.card]?.ready !== false) wanted = lastCard = L.card;
                 if (!phase && wanted !== slotted && spin === 1) {
                     if (motion) {
                         phase = 'close';
@@ -2530,10 +2618,23 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     halo.scale.set(P.width / 0.6 * 1.02, lerp(P.shutHeight, P.openHeight, u) / 0.6 * 1.02, 1).multiplyScalar(size);
                     halo.material.opacity = arrive * 0.32;
                 };
+                // the link cable's guest: beside the console in front, its port's side turned out; with no room there (phones),
+                // over the console's bottom corner, in front of it
+                const welcome = (t, side) => {
+                    const { P, group, shadow } = t, half = (camera.position.z * Math.tan((camera.fov * Math.PI) / 360)) * camera.aspect;
+                    const size = PEEK * 1.25, w = (P.width * size) / 2, tight = half - A.width / 2 < 2 * w + 0.3, was = group.scale.x;
+                    tmp.set(side * (tight ? half * 0.78 - w : Math.min(A.width / 2 + w + 1.6, half - w - 0.15)), tight ? -0.62 * edgeH : 0.1, tight ? 1.1 : 0.1).sub(group.position).multiplyScalar(t.come);
+                    group.position.add(tmp);
+                    shadow.position.add(tmp);
+                    group.rotation.y = lerp(group.rotation.y, -PORTS[P.name].side * 0.6, t.come);
+                    group.scale.setScalar(lerp(was, size, clamp(t.come)));
+                    shadow.scale.multiplyScalar(group.scale.x / was);
+                };
+                [linkTurn, linkTurnVel] = motion ? spring(linkTurn, linkTurnVel, cable.turn, 45, 13) : [cable.turn, 0];
                 // the pointer coming near the power switch turns its side out (the DS's right side, a Game Boy's top edge
                 // tips towards you), so the switch can be slid (further away before it turns back)
                 switchPx = Infinity;
-                if (fine && pointer.inside && !grab && !hovered && !peeling && !stickerHover && !browse && !phase && spin === 1) {
+                if (fine && pointer.inside && !grab && !hovered && !peeling && !stickerHover && !cable.held && !browse && !phase && spin === 1) {
                     A.power.getWorldPosition(switchAt).project(camera);
                     switchPx = Math.hypot(((switchAt.x - ndc.x) * viewW) / 2, ((switchAt.y - ndc.y) * viewH) / 2);
                 }
@@ -2541,7 +2642,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 if (motion) [reach, reachVel] = spring(reach, reachVel, nearSwitch ? 1 : 0, 45, 13);
                 // and near the volume, its side (it's set with the wheel, or a drag up and down, there)
                 volPx = Infinity;
-                if (A.volume && fine && pointer.inside && !grab && !hovered && !peeling && !stickerHover && !browse && !phase && spin === 1) {
+                if (A.volume && fine && pointer.inside && !grab && !hovered && !peeling && !stickerHover && !cable.held && !plugHover && !browse && !phase && spin === 1) {
                     A.volume.getWorldPosition(volPoint).project(camera);
                     volPx = Math.hypot(((volPoint.x - ndc.x) * viewW) / 2, ((volPoint.y - ndc.y) * viewH) / 2);
                 }
@@ -2568,7 +2669,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 place(activeK, A, A.device, A.shadow, current, unfold, {
                     x: kick.p.x + pull.x * A.width * 0.12, y: kick.p.y - bow * 0.35 + pull.y * A.width * 0.08, z: kick.p.z + attend * 0.12 + pull.z * 0.2,
                     rx: kick.r.x + bow * 0.42 + attend * 0.05 + (A.switch?.top ? reach * 0.55 : 0) - pull.y * 0.3,
-                    ry: kick.r.y + bow * swapSide * 0.32 + attend * attendSide * 0.2 - (A.switch?.top ? 0 : reach * 0.75) - (A.volSide ?? 0) * vreach * 0.6 + pull.x * 0.4,
+                    ry: kick.r.y + bow * swapSide * 0.32 + attend * attendSide * 0.2 - (A.switch?.top ? 0 : reach * 0.75) - (A.volSide ?? 0) * Math.max(vreach * 0.6, linkTurn) + pull.x * 0.4,
                     rz: kick.r.z - bow * swapSide * 0.18 - attend * attendSide * 0.1,
                 });
                 // the beam: up while a file's drawing it (its far end staying where the pointer last was as it goes)
@@ -2576,7 +2677,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 if (lured) { beamTo.x = lured.x; beamTo.y = lured.y + (edge ? scrollY : 0); }
                 if (beamOn > 0) {
                     A.marks.bottom.anchor.getWorldPosition(lureAt).project(camera);
-                    drawBeam(now, ((lureAt.x + 1) / 2) * viewW, ((1 - lureAt.y) / 2) * viewH, fits[A.name] * A.sw * 0.42);
+                    drawBeam(now, ((lureAt.x + 1) / 2) * viewW, ((1 - lureAt.y) / 2) * viewH, fitOf(A.name) * A.sw * 0.42);
                 } else if (tint) {
                     beam.style.visibility = 'hidden';
                     tint = null;
@@ -2592,7 +2693,14 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         // little bigger and further in
                         const rel = around(k, i - rings[k].offset), mine = k === activeK;
                         t.lift += ((mine && i === peekHover ? 1 : 0) - t.lift) * (motion ? Math.min(1, dt * 12) : 1);
-                        const shown = Math.max(clamp(crowd, 1.2) * nearRow, mine ? peek * clamp(2 - Math.abs(rel)) : 0) * (1 + 0.12 * t.lift);
+                        // (or it's the link cable's guest, on its way in: `come`)
+                        const comes = mine && i === guestOf(guestSide) ? cable.come : 0;
+                        if (comes || t.come) {
+                            if (comes && guestKick) { t.comeVel += guestKick; guestKick = 0; }
+                            [t.come, t.comeVel] = motion ? spring(t.come, t.comeVel, comes, 60, 12) : [comes, 0];
+                            if (!comes && t.come < 0.001) t.come = t.comeVel = 0;
+                        }
+                        const shown = Math.max(clamp(crowd, 1.2) * nearRow, mine ? peek * clamp(2 - Math.abs(rel)) : 0, clamp(t.come)) * (1 + 0.12 * t.lift);
                         t.group.visible = t.shadow.visible = !(mine && i === current) && shown > 0.01;
                         t.twin.position.copy(P.shutCentre).negate();
                         // its own card in its slot, as far out as one in the front console: a copy (the same meshes, the same
@@ -2609,6 +2717,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                                 t.copy.quaternion.setFromAxisAngle(up, Math.PI);   // label down, contacts in, as it went in
                                 t.copy.scale.setScalar(1);
                                 t.copy.visible = true;
+                                if (ownDeck.cards[own].camera) t.copy.quaternion.identity();   // (its front is where its lens is)
                                 t.group.add(t.copy);
                             }
                         }
@@ -2616,6 +2725,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                             place(k, P, t.group, t.shadow, i, 0, { x: -Math.sign(rel) * t.lift * peek * 0.06 * P.width });
                             t.group.scale.multiplyScalar(shown);
                             t.shadow.scale.multiplyScalar(shown);
+                            if (t.come > 0.001) welcome(t, Math.sign(around(k, i - current)));
                         }
                         // its name under it, while browsing its row
                         const label = tags[tag++];
@@ -2695,7 +2805,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     drawn = L.cardInfo;
                     drawnFor = drawFor;
                     for (const c of cards) {
-                        if (c.game) continue;
+                        if (c.game || c.camera) continue;
                         const { material } = c.label, old = material.map;
                         material.map = cardFace(THREE, drawn[c.i], fonts, logos[c.i], A.style === 'cart' ? { brand: MODELS[A.name].brand, aspect: cartAspect } : {});
                         material.map.anisotropy = old.anisotropy;
@@ -2706,7 +2816,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 dealt = working && spin === 1 ? dealt + dt : 0;
                 raycaster.setFromCamera(ndc, camera);
                 hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
-                peekHover = fine && !grab && !hovered && pointer.inside && peek > 0.5 ? twinUnder() : -1;
+                peekHover = fine && !grab && !hovered && !cable.held && !plugHover && pointer.inside && peek > 0.5 ? twinUnder() : -1;
                 onSwitch = reach > 0.5 && switchPx < 45;
                 const aimed = grab && raycaster.ray.intersectPlane(dragPlane, at);
                 const deviceHalf = (lerp(A.shutHeight, A.openHeight, unfold) / 2) * zoom;
@@ -2729,7 +2839,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         else c.pos.copy(goal);
                     } else if (c.state === 'home') {
                         // floating at its place in the work view, dealt one after another (90 ms apart); anywhere else, away
-                        goal.copy(c.game || (working && (!motion || dealt > 0.05 + c.i * 0.09)) ? c.home : c.away);
+                        goal.copy(c.game || (c.camera ? L.shooting && c.ready : working && !L.shooting && (!motion || dealt > 0.05 + c.i * 0.09)) ? c.home : c.away);
                         // a game's, dropped, sets off at once: over the slot if it's empty, else beside the console (out of the
                         // way of the one coming out) until its turn
                         if (c.game && c.i === wanted && phase && phase !== 'back') {
@@ -2795,9 +2905,11 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     const swing = hand && resting ? 0.05 : 0.25;
                     euler.set(within(-c.vel.y * 0.04, swing), within(c.vel.x * 0.04, swing), c.roll * (resting ? 1 : 0.3) + sway - within(c.vel.x * 0.05, 0.3));
                     qFace.multiply(qSwing.setFromEuler(euler));
-                    c.group.quaternion.slerpQuaternions(A.device.quaternion, qFace, turn).multiply(qFlip.setFromAxisAngle(up, Math.PI * (1 - turn)));
+                    c.group.quaternion.slerpQuaternions(A.device.quaternion, qFace, turn).multiply(qFlip.setFromAxisAngle(up, c.camera ? 0 : Math.PI * (1 - turn)));   // (the camera goes in facing you: its lens, and the sticker over the slot)
                     c.group.position.copy(c.pos);
-                    const size = lerp(A.device.scale.x, cardScale, turn);
+                    // the camera's ball turns in its dish, after the pointer
+                    if (c.eye) c.eye.rotation.y = tiltY * 5;
+                    const size = lerp(A.device.scale.x, c.size ?? cardScale, turn);
                     // (a dropped game's cart comes up from 30% of its size, its shadow with it, darkening as it comes)
                     const pop = 0.3 + 0.7 * easeOut(c.grow ?? 1);
                     c.group.scale.setScalar(size * (1 + 0.05 * c.lift) * pop);
@@ -2830,7 +2942,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 }
                 // the stickers: the edge nearest the pointer lifts a little; pulled, it peels along a fold that follows the pull,
                 // all of it off it's in hand; let go, it lays down (or goes back)
-                stickerHover = fine && !grab && !peeling && !swipe && pointer.inside ? stickerUnder() : null;
+                stickerHover = fine && !grab && !peeling && !swipe && !cable.held && !plugHover && pointer.inside ? stickerUnder() : null;
                 for (const s of stickers) {
                     if ((s.state === 'on' || s.state === 'back') && s.turning) {
                         s.turning = false;
@@ -2923,6 +3035,37 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     attach(s, high);
                     ink ||= high;
                 }
+                // the link cable: down while the pointer's beside the console, on its port's side (which turns out), then between this console and the neighbour on
+                // the plug's side (first the one whose port faces this console); drawn over a screen as a card is
+                {
+                    const port = PORTS[A.name], ok = !!port && open && spin === 1 && !browse && !switching && !working && !phase && !editing && fw === 0;
+                    if (cable.out || ok || cable.state) {
+                        const half = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z - DRAG_Z), wide = half * camera.aspect, body = A.width / 2;
+                        const topY = camera.position.y + half * (1 - (2 * lift) / viewH), gapW = wide - body, roomy = gapW > 0.5;
+                        const twins = ROWS[activeK].twins, faces = side => PORTS[twins[guestOf(side)].P.name]?.side === -side;
+                        if (cable.b.mode === 'sky') guestSide = faces(1) || !faces(-1) ? 1 : -1;
+                        const plane = raycaster.ray.intersectPlane(dragPlane, at);
+                        if (cable.held === cable.b && cable.b.mode === 'hand' && plane && Math.abs(at.x) > body * 0.8) guestSide = Math.sign(at.x);
+                        const t = twins[guestOf(guestSide)];
+                        if (t.group.visible) t.group.updateMatrixWorld(true);
+                        t.lcd ??= t.twin.getObjectByName('screen');
+                        if (t.led === undefined) { t.led = null; t.twin.traverse(o => { if (o.material?.name === 'lights') t.led = o.material; }); }
+                        // (from the console's edge out, all its height; once in, it's left only well over the console, so it doesn't flicker)
+                        const s = port?.side ?? -1;
+                        linkNear = mouse && pointer.inside && !grab && !peeling && !wall.held && !wall.over && s * ndc.x * wide > (roomy ? body - (linkNear ? 0.75 : 0.15) : (linkNear ? 0.5 : 0.75) * wide);
+                        cable.update(now, dt, {
+                            ok, summon: linkNear, ray: plane, eye: camera.position,
+                            view: { x: s * (roomy ? body + gapW * 0.42 : 0.78 * wide), top: topY, bottom: topY - (2 * half * viewSeen) / viewH, half: wide, tight: gapW < 1.6 },
+                            front: port && { name: A.name, matrix: A.model.matrixWorld, size: A.device.scale.x, x: A.device.position.x, y: A.device.position.y, z: A.device.position.z + 0.75, w: A.width, h: A.openHeight },
+                            guest: t.come > 0.3 ? { name: t.P.name, matrix: t.twin.matrixWorld, size: t.group.scale.x, screen: t.lcd, led: t.led, x: t.group.position.x, y: t.group.position.y, z: t.group.position.z + 0.95 * t.group.scale.x, w: t.P.width * t.group.scale.x, h: t.P.shutHeight * t.group.scale.x } : null,
+                        });
+                        const layer = lighted && cable.covers(panes, toPx, viewH) ? penScene : cardScene;
+                        if (cable.group.parent !== layer) layer.add(cable.group);
+                        ink ||= cable.out && layer === penScene;
+                    }
+                    plugHover = mouse && pointer.inside && !cable.held && cable.out ? plugUnder(false) : null;
+                    if (cable.state !== linkSaid) { linkSaid = cable.state; L.onLink?.(linkSaid, guestOf(guestSide)); }
+                }
                 // (and the volume as it's set, beside it, for a moment)
                 const inHand = stickers.find(o => o.state === 'held'), h = hint.current, volNow = A.volume && now - volAt < 1200;
                 hintShown += ((inHand && !turned) || volNow ? 1 - hintShown : -hintShown) * (motion ? Math.min(1, dt * 10) : 1);
@@ -2938,7 +3081,23 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         h.style.transform = `translate(${((tmp.x + 1) / 2) * viewW}px, ${((1 - tmp.y) / 2) * viewH}px) translate(-50%, 0)`;
                     }
                 }
-                const wantCursor = swipe || grab || peeling || volDrag ? 'grabbing' : browse || hovered || stickerHover ? 'grab' : onVol ? 'ns-resize' : peekHover >= 0 || onSwitch ? 'pointer' : '';
+                // the photos, on the wall: with the consoles as they are this frame
+                {
+                    const busy = browse || grab || peeling || cable.held || swipe || editing || hovered || stickerHover || plugHover;
+                    if (!wall.held) { if (fine && pointer.inside && !busy) wall.point(raycaster, consoleUnder); else if (mouse) wall.point(raycaster, () => true); }
+                    const deep = (camera.position.z + 0.75) / camera.position.z, half = Math.tan((camera.fov * Math.PI) / 360) * (camera.position.z + 0.75);
+                    const halfW = half * camera.aspect, top = camera.position.y + half * (1 - (2 * lift) / viewH), halfH = (half * viewSeen) / viewH;
+                    wall.update(dt, {
+                        photos: L.photos ?? [], labels: L.photoKeys, ray: raycaster, zoom, still: browse || switching, here: [activeK, current],
+                        at: (k, i) => ({ x: around(k, i - rings[k].offset) * spacing * ROWS[k].pitch * zoom, y: (rowY[k] - rowYAt(row)) * zoom }),
+                        toWall: (x, y) => ({ x: ((x / viewW) * 2 - 1) * halfW, y: camera.position.y + (1 - (2 * (y + (edge ? scrollY : 0))) / viewH) * half }),
+                        view: { x: 0, y: top - halfH, w: halfW, h: halfH },
+                        bodies: [[0, A.width / 2, A.openHeight / 2], ...(tall ? [[(A.openHeight + TALL) / 2, 0.85, TALL / 2]] : [])]
+                            .map(([y, w, h]) => ({ x: 0, y: camera.position.y + (y - camera.position.y) * deep, w: w * deep, h: h * deep })),
+                    });
+                    ink ||= wall.inFront;
+                }
+                const wantCursor = wall.over && wall.over !== 'photo' ? 'pointer' : wall.over ? 'grab' : swipe || grab || peeling || volDrag || cable.held || wall.held ? 'grabbing' : browse || hovered || stickerHover || plugHover ? 'grab' : onVol ? 'ns-resize' : peekHover >= 0 || onSwitch ? 'pointer' : '';
                 if (wantCursor !== cursor) el.style.cursor = cursor = wantCursor;
 
                 // the head drops in every time the screen boots, then watches the pointer
@@ -3009,6 +3168,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     gl.clear();
                     gl.render(blitScene, bgCamera);
                     deviceOpen.value = A.lid ? THREE.MathUtils.clamp(A.lid.rotation.x / OPEN, 0, 1) : 0;
+                    gl.render(wall.scene, camera);   // (behind all of it, at any depth)
                     gl.render(scene, camera);
                     gl.render(cardScene, camera);   // against the device's depth still in the buffer
                     // (the scene's world matrices were brought up to date by its render just above)
@@ -3034,6 +3194,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             cardScene.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) for (const r of [gl, pen]) r.initTexture(o.material[key]); });
             gl.compileAsync(cardScene, camera).catch(() => {});
             for (const c of [...dsCards, ...(carts === dsCards ? [] : carts)]) penScene.add(c.group, c.shadow);
+            penScene.add(cable.group);
             pen.compileAsync(penScene, camera).catch(() => {});
 
             cleanup = () => {
@@ -3061,6 +3222,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     element.inert = false;
                     homes[i].appendChild(element);
                 });
+                cable.dispose();
+                wall.dispose();
                 rt.dispose();
                 bgTarget.dispose();
                 env.dispose();
