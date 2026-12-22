@@ -287,8 +287,48 @@
   /* a file over the page (GameBoyScreen's Note): a cartridge on stripes, and where to let go of it */
   .gb-note { position: absolute; inset: 0; z-index: 46; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 6px; padding: 0 8px; background: var(--gb-3); text-align: center; pointer-events: none; }
+  /* the camera (GameBoyCamera.js): its viewfinder; and its print, on the page: paper coming up out of the printer's mouth,
+     which goes once it's all out */
+  .gb-finder { position: relative; display: grid; flex: 1; min-height: 0; place-items: center; background: var(--gb-2); }
+  .gb-lcd:has(.gb-finder)::after { background: none; }   /* (no gaps over its dither, as over a game) */
+  .gb-finder canvas { outline: 1px solid var(--gb-0); }
+  .gb-shutter { position: absolute; inset: 0; background: var(--gb-0); opacity: 0; animation: gb-fade 160ms steps(2); }
+  .gb-printing { position: absolute; bottom: 8px; left: 50%; translate: -50% 0; }
+  /* its photos, over the scene: each hangs by its pin, askew by `--tilt`; its buttons show on its bottom edge when it's pointed at */
+  .gb-photos { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; transition: opacity 200ms var(--ease), visibility 200ms; }
+  .gb-photos.is-away { visibility: hidden; opacity: 0; }   /* at /fireworks */
+  .gb-photo { position: absolute; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .gb-photo.is-done { pointer-events: auto; cursor: grab; }
+  .gb-photo.is-held { cursor: grabbing; }
+  .gb-card { position: relative; overflow: hidden; transform-origin: 50% 7px; }
+  .is-done > .gb-card { overflow: visible; border-radius: 3px; rotate: var(--tilt); box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 18px rgb(0 0 0 / 0.3); transition: rotate 300ms var(--ease), scale 200ms var(--ease), box-shadow 200ms var(--ease); }
+  .is-held > .gb-card { scale: 1.05; box-shadow: 0 2px 4px rgb(0 0 0 / 0.2), 0 20px 34px rgb(0 0 0 / 0.35); transition-duration: 90ms, 200ms, 200ms; }
+  .gb-photo:focus-visible > .gb-card { outline: 3px solid var(--ds-accent); outline-offset: 2px; }
+  .gb-card.is-hung { animation: gb-swing 1100ms ease-out; }
+  .gb-card img { display: block; width: 100%; border-radius: 3px; }
+  .gb-pin { position: absolute; top: 2px; left: 50%; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff9a8c, #d8322a 45%, #96150f); box-shadow: 1px 3px 3px rgb(0 0 0 / 0.4); }
+  .gb-card-keys { position: absolute; inset: auto 0 0; display: flex; height: 23%; align-items: center; justify-content: center; gap: 6px; border-radius: 0 0 3px 3px; background: #faf8f3; opacity: 0; pointer-events: none; transition: opacity 150ms var(--ease); }
+  .gb-photo:is(:hover, :focus-within, :focus):not(.is-held) .gb-card-keys { opacity: 1; pointer-events: auto; }
+  .gb-card-keys > * { display: flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 6px; background: #e9e5dc; box-shadow: 0 2px 0 #bdb7aa; color: #3a383c; font-size: 12px; font-weight: 800; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+  .gb-card-keys > :hover { background: #dfdacf; }
+  .gb-card-keys > button:hover { color: #b3221b; }
+  .gb-card-keys > :active { translate: 0 2px; box-shadow: none; }
+  .gb-printer { height: 14px; margin: -14px -10px 0; border-radius: 7px; background: linear-gradient(#5a5d64, #2e3035 35%, #202226); box-shadow: 0 4px 10px rgb(0 0 0 / 0.35); animation: settle 200ms var(--ease) backwards; transition: opacity 300ms var(--ease), translate 300ms var(--ease); }
+  .is-done > .gb-printer { opacity: 0; translate: 0 10px; pointer-events: none; }
+  @keyframes gb-swing { 0% { transform: rotate(9deg); } 22% { transform: rotate(-6deg); } 45% { transform: rotate(3.5deg); } 68% { transform: rotate(-1.6deg); } 86% { transform: rotate(0.6deg); } 100% { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .gb-card.is-hung { animation: none; } }
   .gb-note::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--gb-lo);
     mask: var(--gb-stripes) 0 0 / 8px 8px; animation: gb-pan 1600ms steps(8) infinite; }
+  /* the link cable (LinkScreen): two consoles, the cable between them (what's sent hops along it), a bar of sixteen blocks */
+  .gb-link { position: absolute; inset: 0; z-index: 46; display: flex; flex-direction: column; background: var(--gb-3); }
+  .gb-link-pair { display: flex; align-items: center; justify-content: center; height: 62px; }
+  .gb-wire { position: relative; width: 56px; height: 16px; background: linear-gradient(var(--gb-0), var(--gb-0)) 0 50% / 100% 2px no-repeat; }
+  .gb-wire.is-cut { background: linear-gradient(90deg, var(--gb-0) 18px, transparent 18px 38px, var(--gb-0) 38px) 0 50% / 100% 2px no-repeat; }
+  .gb-wire > svg { position: absolute; left: 0; top: 4px; animation: gb-hopover 1000ms steps(12) infinite; }
+  .gb-wire > svg + svg { animation-delay: -500ms; }
+  .gb-link-bar { display: flex; gap: 1px; padding: 1px; border: 1px solid var(--gb-0); }
+  .gb-link-bar > span { width: 5px; height: 6px; }
+  .gb-link-bar > .is-on { background: var(--gb-hi); }
 
 }
 
@@ -305,6 +345,7 @@
 @keyframes gb-drop { from { translate: 0 -72px; } }
 @keyframes gb-pop { from { opacity: 0; translate: 0 -8px; } }
 @keyframes gb-show { from { visibility: hidden; } }
+@keyframes gb-hopover { to { translate: 48px 0; } }
 @keyframes gb-pan { from { mask-position: -8px 0; } }
 @keyframes gb-from-r { from { translate: 24px 0; } }
 @keyframes gb-from-l { from { translate: -24px 0; } }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useTranslation from '../i18n';
 import { sectionsItems } from '../contents/home';
 import { JOBS } from './WorkSection';
@@ -8,6 +8,7 @@ import ScrollPane from './ScrollPane';
 import { BACKDROPS } from './backdrop';
 import Bits, { GLYPHS } from './Bits';
 import { blip } from './blip';
+import LinkScreen from './LinkScreen';
 
 // The Game Boy's screen: the site the DS shows on two screens, on one LCD, as the system menu a 1989 handheld might
 // have had (an original take: no console maker's marks, art or screens). Laid out in LCD pixels, GB_UI (Handheld zooms
@@ -17,6 +18,8 @@ import { blip } from './blip';
 // console's buttons to `keys`. Only ever rendered in the browser (the prerender is the DS), so it can read localStorage
 // and the clock as it renders.
 export const GB_UI = { w: 160, h: 144 };
+
+const GameBoyCamera = lazy(() => import('./GameBoyCamera'));   // the camera's viewfinder, when its cartridge is in
 
 // the LCD's colours, darkest first. The original's are its four shades (its accent and its light are the two middle
 // ones); the Color's add an accent and its light, for the icons and the cursor
@@ -73,6 +76,12 @@ const ICONS = {
         '.02220....02220.', '.002220..022200.', '...0222002220...', '...0222222220...',
         '..020022220020..', '..00..0220..00..', '......0000......', '................',
     ],
+    camera: [   // the camera's cartridge: its ball, its sticker
+        '................', '.....000000.....', '....00333300....', '...0033333300...',
+        '...0033003300...', '...0033003300...', '...0033333300...', '....00333300....',
+        '..000000000000..', '..002222222200..', '..021111111120..', '..022222222220..',
+        '..022222222220..', '..022222222220..', '..000000000000..', '................',
+    ],
 };
 // a cartridge on the shelf, 28x32: the corner cut, grip ridges, a label (the company's icon goes on it), an arrow
 const CART = Array.from({ length: 32 }, (_, y) => Array.from({ length: 28 }, (_, x) => {
@@ -86,11 +95,11 @@ const CART = Array.from({ length: 32 }, (_, y) => Array.from({ length: 28 }, (_,
 }).join(''));
 
 // the home: the entry under the cursor big, all of them in a dock below (no chat on a Game Boy: it's the DS's)
-const ENTRIES = ['projects', 'work', 'stack', 'contacts', 'themes'];
+const ENTRIES = ['projects', 'work', 'stack', 'camera', 'contacts', 'themes'];
 const PROJECTS = sectionsItems.find(s => s.name === 'things_i_did').items;
 const COUNTS = { projects: PROJECTS.length, work: JOBS.length, stack: STACK.length };
 // what A does in each view, in the bottom bar
-const ACTS = { projects: 'open', work: 'insert', contacts: 'open', themes: 'change' };
+const ACTS = { projects: 'open', work: 'insert', camera: 'insert', contacts: 'open', themes: 'change' };
 const period = (job, present) => `${job.since.slice(-4)} - ${job.end ? job.end.slice(-4) : present}`;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the items the cursor can be on: the ones showing
@@ -182,7 +191,7 @@ const Note = ({ note, t }) => (
 );
 
 export default function GameBoyScreen({ variant, on, view: asked, card, backdrop, contacts, keys, noGL, lit,
-    onOpen, onView, onInsert, onEject, onBackdrop, onBrowse, onPower, rom, game, muted, volume = 1, hold, note, onRomFail }) {
+    onOpen, onView, onInsert, onEject, onBackdrop, onBrowse, onPower, rom, game, muted, volume = 1, hold, note, onRomFail, link, onUnlink, camera }) {
     const { t, lang, switchTo } = useTranslation('index');
     const root = useRef(null);
     const entries = ENTRIES;
@@ -204,6 +213,7 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
     const job = JOBS[card];
     selRef.current = sel;
     const lcd = useRef(null);
+    const [camAct, setCamAct] = useState(null);   // what A does on the camera
     const sound = useRef();
     sound.current = { muted, hold, volume };
     // a blip (blip.js) for a press on the menu: none for a held key's repeats (`quiet` while they run), nor while the page
@@ -346,6 +356,7 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
     // home the d-pad runs along the dock. During the boot, any of them skips it
     useEffect(() => {
         const act = (name, dir, held) => {
+            if (link) return name === 'btn_b' && onUnlink();   // the link cable has the screen: B unplugs it
             if (!on || rom) return;
             if (boot) return setBoot(false);
             if (name === 'dpad') {
@@ -383,7 +394,8 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
         <div ref={root} className="gb-lcd gb-play" style={vars(colors)}>
             <Ink variant={variant} colors={colors} />
             <canvas ref={lcd} width="160" height="144" role="img" aria-label={t('gb.game')} className={`block h-full w-full [image-rendering:pixelated] ${variant === 'dmg' ? 'gb-ink' : ''}`} />
-            <div aria-hidden="true" className="gb-fade" />
+            <div key={`${!!link}`} aria-hidden="true" className="gb-fade" />
+            {link && <LinkScreen {...link} t={t} onStop={onUnlink} level={muted ? 0 : volume} />}
             {note && <Note note={note} t={t} />}
         </div>
     );
@@ -535,6 +547,21 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
                     </ScrollPane>
                 )}
 
+                {/* the camera (`camera`, the page's): its cartridge floats beside the console, to drag in or put in with A; in, it
+                    takes over the view */}
+                {view === 'camera' && (camera.ready ? (
+                    <Suspense fallback={null}>
+                        <GameBoyCamera t={t} icon={ICONS.camera} colors={colors} on={on && lit && !camera.hold} level={muted ? 0 : volume}
+                            printing={camera.printing} onPrint={camera.onPrint} onAct={setCamAct} />
+                    </Suspense>
+                ) : (
+                    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[5px] px-2 text-center">
+                        <span className="gb-plate h-[36px] w-[36px]"><Bits rows={ICONS.camera} scale={2} className="gb-hop" /></span>
+                        <p className="mt-[3px]">{t('gb.camera.hint')}</p>
+                        <button type="button" onClick={() => { beep('select'); onInsert(camera.i); }} className="gb-item gb-btn">{t('gb.camera.insert')}<Bits rows={GLYPHS.next} /></button>
+                    </div>
+                ))}
+
                 {view === 'contacts' && (
                     <ScrollPane>
                         <div className="flex flex-col gap-1.5 p-1.5">
@@ -586,7 +613,7 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
                         <Key k="A" /><span>{t('gb.keys.open')}</span>
                         {COUNTS[entry] && <span className="ml-auto truncate">{t(`gb.count.${entry}`, { n: COUNTS[entry] })}</span>}
                     </> : <>
-                        {ACTS[view] && <><Key k="A" /><span>{t(`gb.keys.${view === 'work' && job ? 'select' : ACTS[view]}`)}</span></>}
+                        {view === 'camera' && camera.ready ? camAct && <><Key k="A" /><span>{t(`gb.camera.${camAct}`)}</span></> : ACTS[view] && <><Key k="A" /><span>{t(`gb.keys.${view === 'work' && job ? 'select' : ACTS[view]}`)}</span></>}
                         <Key k="B" /><span>{t('gb.keys.menu')}</span>
                         {view === 'projects' && (
                             <span role="img" aria-label={t('gb.page', { n: page + 1, total: PROJECTS.length })} className="ml-auto flex gap-[2px]">
@@ -598,9 +625,10 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
             </>
 
             {boot && <Boot variant={variant} />}
+            {link && <LinkScreen {...link} t={t} onStop={onUnlink} level={muted ? 0 : volume} />}
             {note && <Note note={note} t={t} />}
-            {/* a palette fade (through the shades to the lightest and back) as a view opens, or the boot ends */}
-            <div key={`${view}:${view === 'work' ? card : ''}:${boot}`} aria-hidden="true" className="gb-fade" />
+            {/* a palette fade (through the shades to the lightest and back) as a view opens, the boot ends or the link cable's screen goes */}
+            <div key={`${view}:${view === 'work' ? card : ''}:${boot}:${!!link}`} aria-hidden="true" className="gb-fade" />
         </div>
     );
 }
