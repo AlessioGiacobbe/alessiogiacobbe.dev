@@ -25,7 +25,7 @@ page's admin mode, `#admin=<token>`) are in `chat/README.md`. In `yarn dev` Vite
 
 Single-page Vite + Preact site (React APIs through `preact/compat`: `react` imports resolve to it) with bilingual support (EN/IT).
 `index.html` loads `main.js`, which hydrates `<LangProvider><Home/></LangProvider>`; at build time its `prerender()` renders the page into
-`dist/index.html` (en, served at `/`) and `dist/it/index.html` (it, served at `/it`), so the screens' content is in the HTML (SEO, no-WebGL fallback).
+`dist/index.html` (en, served at `/`) and `dist/it/index.html` (it, served at `/it`), so the screens' content is in the HTML (SEO, no-WebGL fallback), with the locale's `meta_description` as the page's description.
 Components are `.js` files with JSX (vite.config.js tells esbuild).
 
 ### Content is data-driven from one file
@@ -61,7 +61,7 @@ pages/index.js           — `view` (menu / projects / work / chat / stack / the
   ├── <Screen> top       — status bar (name, clock, Battery from navigator.getBattery), SpeechBubble: typewriter lines from `talk.<topic>`;
   │                        in the chat view, the chat's history instead (ChatSection portals it into `chatTop`), the head
   │                        small in a strip on its left (`chatting`)
-  └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV, power)
+  └── <Screen> bottom    — menu panels, or a view inside ScrollPane; button bar (back, locale, themes, CV in the page's language: `cvOf`, power)
         ├── ScrollPane   — the view's scroll area with its own bar (arrows, draggable thumb); the native bar is hidden
         ├── ProjectsSection / WorkSection / StackSection / ThemesSection / contacts
         ├── ChatSection  — the chat (lazy-loaded): a ruled sheet (128x96 pixels at 2x, text on its first line), tools on the

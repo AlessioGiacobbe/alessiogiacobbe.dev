@@ -92,8 +92,6 @@ const COUNTS = { projects: PROJECTS.length, work: JOBS.length, stack: STACK.leng
 // what A does in each view, in the bottom bar
 const ACTS = { projects: 'open', work: 'insert', contacts: 'open', themes: 'change' };
 const period = (job, present) => `${job.since.slice(-4)} - ${job.end ? job.end.slice(-4) : present}`;
-// years since a DD/MM/YYYY date, at least one
-const age = date => { const [d, m, y] = date.split('/'); return Math.max(1, Math.floor((Date.now() - new Date(y, m - 1, d)) / 3.156e10)); };
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the items the cursor can be on: the ones showing
 const shown = root => [...root.querySelectorAll('.gb-item:not(:disabled)')].filter(el => el.offsetParent);
@@ -410,7 +408,6 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
     </>, { 'data-cycle': key, onClick: () => cycles[key](1), ...props });
     const action = (key, i, label, props) => row(key, i, <><span className="min-w-0 flex-1 truncate">{label}</span><Bits rows={GLYPHS.next} /></>,
         { ...props, onClick: e => { beep('select'); props.onClick(e); } });
-    const years = STACK.map(item => age(item.since)), most = Math.max(...years);
     const project = PROJECTS[page];
     const entry = entries[sel] ?? entries[0];
     const from = slide(slid.current ? went.current : 0);
@@ -527,18 +524,12 @@ export default function GameBoyScreen({ variant, on, view: asked, card, backdrop
                     </div>
                 ))}
 
-                {/* the tools, and how long each has been in use (a pip a year, lit one after another) */}
+                {/* the tools */}
                 {view === 'stack' && (
                     <ScrollPane>
-                        <ul className="flex flex-col p-1">
+                        <ul className="grid grid-cols-[81px_1fr] py-1">
                             {STACK.map((item, i) => (
-                                <li key={item.title} className="settle flex h-[11px] items-center gap-1 px-1" style={{ '--i': i }}>
-                                    <span className="w-[70px] shrink-0 truncate">{t(item.title)}</span>
-                                    <span aria-hidden="true" className="flex w-[36px] shrink-0 gap-px">
-                                        {Array.from({ length: years[i] }, (_, k) => <span key={k} className="gb-pip" style={{ '--k': k, '--i': i }} />)}
-                                    </span>
-                                    <span className={`ml-auto ${years[i] === most ? '' : 'gb-dim'}`}>{t('gb.years', { n: years[i] })}</span>
-                                </li>
+                                <li key={item.title} className="settle flex h-[12px] items-center gap-1 whitespace-nowrap px-1" style={{ '--i': i }}><Bits rows={GLYPHS.bullet} />{t(item.title)}</li>
                             ))}
                         </ul>
                     </ScrollPane>

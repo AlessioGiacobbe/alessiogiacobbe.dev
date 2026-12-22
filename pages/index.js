@@ -19,8 +19,9 @@ const FIREWORKS = /\/fireworks$/;   // /fireworks and /it/fireworks
 const EMAIL = 'giacobbealessio@gmail.com';
 const GITHUB = 'https://github.com/AlessioGiacobbe';
 const LINKEDIN = 'https://www.linkedin.com/in/giacobbe-alessio';
-const CV = '/Alessio Giacobbe CV.pdf';
-const CONTACTS = { email: EMAIL, cv: CV, github: GITHUB, linkedin: LINKEDIN };
+// the CV in the page's language (built from cv/*.html)
+const cvOf = lang => (lang === 'it' ? '/Alessio Giacobbe CV (IT).pdf' : '/Alessio Giacobbe CV.pdf');
+const CONTACTS = { email: EMAIL, github: GITHUB, linkedin: LINKEDIN };
 
 // A screen is laid out at 320x240 (a handheld's 4:3, DS-menu style); Handheld adopts the outer div into the 3D model
 // and zooms the inner one to fit. Without WebGL both screens stay here, stacked flat.
@@ -105,7 +106,7 @@ const titleOf = bytes => {
 // a dropped game's cartridge, in `slots` as the jobs' are: two of them, taking turns, so a new one goes in as the last comes out
 const GAME = JOBS.length;
 
-function Contacts({ t }) {
+function Contacts({ t, lang }) {
     return (
         <div className="flex flex-col gap-2 p-2">
             <p className="ds-card settle text-[0.8125rem] font-semibold leading-snug">{t('hero_sub')}</p>
@@ -115,7 +116,7 @@ function Contacts({ t }) {
             </div>
             <div className="settle grid grid-cols-4 gap-2" style={{ '--i': 2 }}>
                 <a href={`mailto:${EMAIL}`} className="ds-panel ds-tile"><FiMail size={18} />{t('email_me')}</a>
-                <a href={CV} download className="ds-panel ds-tile"><FiFileText size={18} />CV</a>
+                <a href={cvOf(lang)} download className="ds-panel ds-tile"><FiFileText size={18} />CV</a>
                 <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiGithub size={18} />GitHub</a>
                 <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="ds-panel ds-tile"><FiLinkedin size={18} />LinkedIn</a>
             </div>
@@ -528,7 +529,7 @@ export default function Home({ path }) {
                         {/* keyed: the other Game Boy powers on afresh */}
                         <Suspense fallback={null}>
                             <GameBoyScreen key={kind} variant={kind} on={open && (ready || noGL)} lit={lit || noGL} view={view} card={card} backdrop={backdrop}
-                                contacts={CONTACTS} keys={gbKeys} noGL={noGL} onOpen={go} onView={setView} onInsert={insert}
+                                contacts={{ ...CONTACTS, cv: cvOf(lang) }} keys={gbKeys} noGL={noGL} onOpen={go} onView={setView} onInsert={insert}
                                 onEject={() => { press('btn_a'); setCard(-1); }} onBackdrop={pick('ds-backdrop', setBackdrop)}
                                 onBrowse={() => { press('btn_a'); setBrowsing(true); }} onPower={toggle}
                                 rom={rom} game={game} muted={muted} volume={volume} hold={browsing || fwShown} note={note} onRomFail={() => { setCard(-1); flash('bad'); }} />
@@ -564,7 +565,7 @@ export default function Home({ path }) {
                         {view === 'projects' && <ProjectsSection />}
                         {view === 'work' && <WorkSection card={card} onInsert={insert} />}
                         {view === 'stack' && <StackSection />}
-                        {view === 'contacts' && <Contacts t={t} />}
+                        {view === 'contacts' && <Contacts t={t} lang={lang} />}
                         {view === 'themes' && <ThemesSection theme={theme} shell={shell} backdrop={backdrop} nick={nick} onNick={rename}
                             onTheme={pick('ds-theme', setTheme)} onBrowse={() => { press('btn_a'); setBrowsing(true); }} onBackdrop={pick('ds-backdrop', setBackdrop)} />}
                     </ScrollPane>}
@@ -582,7 +583,7 @@ export default function Home({ path }) {
                             className="ds-btn pixel min-w-[38px] uppercase" aria-label={lang === 'it' ? 'English' : 'Italiano'}><FiGlobe size={11} strokeWidth={2.5} />{lang === 'it' ? 'en' : 'it'}</a>
                         <button type="button" onClick={() => { press('btn_y'); setView('themes'); }} className="ds-btn" aria-label={t('tabs.themes')}><FiDroplet size={12} strokeWidth={2.5} /></button>
                         <span className="flex-1" />
-                        <a href={CV} download onClick={() => press('btn_x')} className="ds-btn pixel" aria-label={t('download_cv')}><FiFileText size={11} strokeWidth={2.5} />CV</a>
+                        <a href={cvOf(lang)} download onClick={() => press('btn_x')} className="ds-btn pixel" aria-label={t('download_cv')}><FiFileText size={11} strokeWidth={2.5} />CV</a>
                         {!noGL && <button type="button" onClick={toggle} className="ds-btn" aria-label={t('power')}><FiPower size={12} strokeWidth={3} /></button>}
                     </nav>
                 </Screen>}
