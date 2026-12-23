@@ -4,6 +4,7 @@ import * as glide from './glide';
 import { icons } from './TopicIcon';
 import { PORTS, makeCable } from './cable';
 import { dressCamera } from './cameraCart';
+import { terrain } from './terrain';
 import { makeWall } from './wall';
 
 // The handheld is a real model in a three.js scene: a DS Lite (public/ds.glb, exported from Blender by scripts/export_ds.py)
@@ -484,6 +485,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 r.toneMapping = THREE.NeutralToneMapping;
                 r.autoClear = false;
                 r.setPixelRatio(sharpest());
+                // (reading a shader's log back waits for the GPU, the first time each one is used)
+                r.debug.checkShaderErrors = import.meta.env.DEV;
             }
             for (const node of [gl.domElement, css.domElement, pen.domElement]) {
                 Object.assign(node.style, { position: 'absolute', inset: '0' });
@@ -1029,6 +1032,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 // the speech bubble's room round its words, how wide it grows for longer ones (in squares: then they go on
                 // the next line) and how tall for more lines (then they shrink)
                 const PAD = S * 0.15, WIDEST = 2.2, meter = document.createElement('canvas').getContext('2d');
+                const COS = Array.from({ length: 64 }, (_, k) => Math.cos((k * Math.PI) / 32)), SIN = COS.map((_, k) => Math.sin((k * Math.PI) / 32));
                 const tall = n => S * Math.min(0.46 + 0.2 * (n - 1), 0.62);
                 // the size its words are drawn at (`px`, or smaller, so the widest line fits in `room`), set on `g`
                 const fit = (g, text, px, room) => {
@@ -1180,18 +1184,19 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         const alpha = canvas.getContext('2d').getImageData(0, 0, W, H).data, reach = new Float32Array(64).fill(0);
                         for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
                             if (alpha[(y * W + x) * 4 + 3] < 128) continue;
-                            for (let k = 0; k < 64; k++) reach[k] = Math.max(reach[k], ((x - W / 2) / H) * Math.cos((k * Math.PI) / 32) + (y / H - 0.5) * Math.sin((k * Math.PI) / 32));
+                            const a = (x - W / 2) / H, c = y / H - 0.5;
+                            for (let k = 0; k < 64; k++) { const r = a * COS[k] + c * SIN[k]; if (r > reach[k]) reach[k] = r; }
                         }
                         const solid = (u, v) => alpha[(Math.min(H - 1, Math.floor((1 - v) * H)) * W + Math.min(W - 1, Math.floor(u * W))) * 4 + 3] >= 128;
                         const samples = [[0, 0]], nx = Math.round(13 * ax);
-                        for (const odd of [0, 4]) for (let k = odd; k < 64; k += 8) samples.push([Math.cos((k * Math.PI) / 32) * reach[k] * 1.1, Math.sin((k * Math.PI) / 32) * reach[k] * 1.1]);
+                        for (const odd of [0, 4]) for (let k = odd; k < 64; k += 8) samples.push([COS[k] * reach[k] * 1.1, SIN[k] * reach[k] * 1.1]);
                         for (let y = 0; y < 13; y++) for (let x = 0; x < nx; x++) {
                             const px = Math.floor(((x + 0.5) / nx) * W), py = Math.floor(((y + 0.5) / 13) * H);
                             if (alpha[(py * W + px) * 4 + 3] >= 128) samples.push([(px - W / 2) / H, py / H - 0.5]);
                         }
                         return { ax, reach, solid, samples };
                     };
-                    const plain = face(art.text), shiny = face(art.text, { holo: true });
+                    const plain = face(art.text, { holo: true });
                     // glossy, unlike the satin shell, and a little domed (resin coated): the lamp's highlight rolls over it as the
                     // console floats and turns. Its back is the backing paper's white (seen as a corner curls over); a clear one's
                     // is the logo seen through it. Its edge smoothed (alpha to coverage, with the canvases' multisampling).
@@ -1201,7 +1206,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     const gloss = { ...see, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08, polygonOffset: true, polygonOffsetFactor: -2 };
                     const vinyl = new THREE.MeshPhysicalMaterial({ map: plain.map, ...gloss });
                     const holo = new THREE.MeshPhysicalMaterial({ map: plain.map, ...gloss, roughness: 0.14 });
-                    foil(holo, shiny.mask, clear ? 'clear' : shiny.mask ? 'print' : 'laminate');
+                    foil(holo, plain.mask, clear ? 'clear' : plain.mask ? 'print' : 'laminate');
                     const backing = new THREE.MeshStandardMaterial({ map: clear ? plain.map : plain.back, ...see, roughness: 0.85, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: -2 });
                     // an editable one: its words, its face with others (new textures, as wide as they need), its shape then
                     const words = art.edit ? { text: art.text[0], face: (text, opts) => face(wrap(text), opts), shape, clear } : null;
@@ -1245,14 +1250,13 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             // it), its middle not on the screen. Rays straight down onto the copy that's never moved (its frame is the model's:
             // front +y, top edge -z)
             {
-                const probe = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), box = new THREE.Box3();
+                const box = new THREE.Box3(), origin = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
                 const spot = (P, d, x, z, spin) => {
                     const c = Math.cos(spin), s = Math.sin(spin), hits = [];
-                    const top = () => flush(hits.map(h => [h.point.y, h.object.name === 'screen']));
+                    const top = () => flush(hits.map(h => [h.h, h.object.name === 'screen']));
                     const fits = points => {
                         for (const [a, b] of points) {
-                            probe.set(from.set(x + (a * c + b * s) * d.width, box.max.y + 1, z + (b * c - a * s) * d.width), down);
-                            const hit = probe.intersectObject(P.pristine, true)[0];
+                            const hit = P.ground(x + (a * c + b * s) * d.width, z + (b * c - a * s) * d.width);
                             if (!hit || knob(hit.object)) return false;
                             hits.push(hit);
                         }
@@ -1262,7 +1266,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     // a few points first (most tries fail there), then all over it: a button under any of it rules it out
                     if (!fits(d.samples.slice(0, 9)) || !fits(d.samples.slice(9))) return null;
                     const n = new THREE.Vector3();
-                    for (const h of hits) if (h.object.name !== 'screen') n.add(h.face.normal.clone().transformDirection(h.object.matrixWorld));
+                    for (const h of hits) if (h.object.name !== 'screen') n.add(h.normal.normalize());
                     n.normalize();
                     return n.y > 0.9 ? { at: new THREE.Vector3(x, top(), z), n } : null;
                 };
@@ -1276,6 +1280,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     const P = t.P;
                     P.pristine.updateMatrixWorld(true);
                     box.setFromObject(P.pristine);
+                    P.ground ??= terrain(THREE, P.pristine, origin, X, Z, Y);
                     const pool = owed ? others.filter(d => d !== bubble) : others;
                     const extra = pool.map(d => [Math.random(), d]).sort((a, b) => a[0] - b[0]).slice(0, Math.max(0, Math.floor(Math.random() * 3) - owed)).map(([, d]) => d);
                     const picks = [...(head ? [face] : []), ...(owed ? [bubble] : []), ...extra];
@@ -1407,9 +1412,10 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 cardScene.add(group);
                 return [...jobs, ...games, Object.assign(newCard(jobs.length + 2, group, null), { camera: true, ready: false })];
             })() : dsCards;
+            // (`info`, `brand`: what their labels were drawn from: the page's jobs, in its language, and the console's name)
             const decks = {
-                card: { cards: dsCards, w: CARD_W, h: CARD_H },
-                cart: { cards: carts, w: cartSize.x, h: cartSize.y },
+                card: { cards: dsCards, w: CARD_W, h: CARD_H, info: live.current.cardInfo, brand: 'ds' },
+                cart: { cards: carts, w: cartSize.x, h: cartSize.y, info: live.current.cardInfo, brand: 'dmg' },
             };
             for (const c of carts) c.shadow.visible = false;
             // the camera's model (public/camera.glb): its shaders and textures ready before it's seen. Without it (offline)
@@ -1453,7 +1459,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             }
 
             // the console in front: its kind (A, activeK), its colour (`current`); the cards it takes (`deck`)
-            let A = null, activeK = -1, current = -1, deck = decks.card, drawnFor = '';
+            let A = null, activeK = -1, current = -1, deck = decks.card;
             // a card swap: `phase` close > tilt > out (the old card) > fly (the new one) > back; `bow` tips the console
             // towards `side`, `attend` leans it towards a card held near
             let phase = null, swapSide = 1, bow = 0, bowVel = 0, attend = 0, attendVel = 0, attendSide = 1, dealt = 0;
@@ -1704,6 +1710,24 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             const dsRow = ROWS.findIndex((R, k) => R && specs[k].name === 'ds');
             const startK = ROWS[live.current.kind] ? live.current.kind : dsRow;
             wear(startK, live.current.picks?.[startK] ?? 0);
+            // the front console's cards say its name and the jobs in the page's language: drawn again when the language
+            // changes (the badge's "present") or it's the other Game Boy. One card a frame (`all`: at once), and its
+            // texture sent to both canvases there and then: drawing one takes a few ms, and so does sending it, which
+            // would otherwise wait for the frame it's first seen in
+            const relabel = all => {
+                const info = live.current.cardInfo, brand = A.style === 'cart' ? A.name : 'ds';
+                if (deck.info !== info || deck.brand !== brand) Object.assign(deck, { info, brand, stale: deck.cards.filter(c => !c.game && !c.camera) });
+                while (deck.stale?.length) {
+                    const c = deck.stale.pop(), { material } = c.label, old = material.map;
+                    material.map = cardFace(THREE, info[c.i], fonts, logos[c.i], A.style === 'cart' ? { brand: MODELS[A.name].brand, aspect: cartAspect } : {});
+                    material.map.anisotropy = old.anisotropy;
+                    material.map.flipY = old.flipY;
+                    old.dispose();
+                    for (const r of [gl, pen]) r.initTexture(material.map);
+                    if (!all) break;
+                }
+            };
+            relabel(true);
 
             const observer = new ResizeObserver(resize);
             observer.observe(el);
@@ -1764,7 +1788,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             };
             // one in hand (`peeling`: still on its face, then off it), and the one pointed at
             let peeling = null, stickerHover = null;
-            const holdAt = new THREE.Vector3(), feeler = new THREE.Raycaster(), facePlane = new THREE.Plane();
+            const holdAt = new THREE.Vector3(), facePlane = new THREE.Plane();
             const startPeel = (u, e) => {
                 const s = u.s;
                 s.home = { k: s.k, i: s.i, node: s.node, at: s.at.clone(), n: s.n.clone(), spin: s.spin, layer: s.layer, relief: s.relief };
@@ -1851,17 +1875,15 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 const spin = keep ?? upright(nL, turn) + st.roll + (st.tilt ?? 0);
                 const q = turn.multiply(qSpin.setFromUnitVectors(UP, nL)).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin));
                 const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(q), az = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
-                const scale = node.getWorldScale(tmp).x, back = n.clone().negate();
+                const scale = node.getWorldScale(tmp).x;
                 const screen = o => /(^| )screen/.test(`${o.name} ${o.parent?.name ?? ''}`);
-                const feel = (a, b) => {
-                    feeler.set(holdAt.copy(hit.point).addScaledVector(ax, a * st.w * scale).addScaledVector(az, b * st.w * scale).addScaledVector(n, 0.3 * scale), back);
-                    return feeler.intersectObject(group, true).find(x => !x.object.userData.sticker);
-                };
+                // (rays down onto the face from a little above it, a few hundred of them: the console's triangles sorted once)
+                const ground = terrain(THREE, group, hit.point, ax, az, n, 3.2 * st.w * scale), feel = (a, b) => ground(a * st.w * scale, b * st.w * scale, 0.3 * scale);
                 const heights = [];
                 for (const [a, b] of st.d.samples) {
                     const h = feel(a, b);
                     if (!h) return null;   // off the console's edge
-                    heights.push([h.point.sub(hit.point).dot(n), screen(h.object), knob(h.object)]);
+                    heights.push([h.h, screen(h.object), knob(h.object)]);
                 }
                 // the face: as high as the highest of it that's on neither a button nor a screen. Much lower at its edge: a recess
                 // (round the d-pad) or holes (the speaker's), which it bridges, if there's still console a little further out;
@@ -1876,10 +1898,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 }
                 // all of it over a screen: its glass is as high as the face round the screen, looked for further out
                 for (let ring = 1; ring <= 6 && top === -Infinity; ring++) for (let j = 0; j < 8; j++) {
-                    const theta = (j * Math.PI) / 4, r = st.w * scale * (0.5 + ring * 0.4);
-                    feeler.set(holdAt.copy(hit.point).addScaledVector(ax, Math.cos(theta) * r).addScaledVector(az, Math.sin(theta) * r).addScaledVector(n, 0.3 * scale), back);
-                    const h = feeler.intersectObject(group, true).find(x => !x.object.userData.sticker);
-                    if (h && !screen(h.object) && !knob(h.object)) top = Math.max(top, h.point.sub(hit.point).dot(n));
+                    const theta = (j * Math.PI) / 4, r = 0.5 + ring * 0.4, h = feel(Math.cos(theta) * r, Math.sin(theta) * r);
+                    if (h && !screen(h.object) && !knob(h.object)) top = Math.max(top, h.h);
                 }
                 if (top === -Infinity || heights.some(([h, glass]) => glass && h > top + 0.005 * scale)) return null;
                 // over a button or a recess: draped, how high (or low) felt on a 13 x 13 grid over its rectangle (a screen's glass
@@ -1891,7 +1911,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                     const N = 13, wide = st.d.ax ?? 1, raw = new Float32Array(N * N), tent = new Float32Array(N * N);
                     for (let j = 0; j < N; j++) for (let q = 0; q < N; q++) {
                         const h = feel((q / (N - 1) - 0.5) * wide, j / (N - 1) - 0.5);
-                        raw[j * N + q] = h && !screen(h.object) ? Math.max(-0.1 * scale, h.point.sub(hit.point).dot(n) - top) / (st.w * scale) : 0;
+                        raw[j * N + q] = h && !screen(h.object) ? Math.max(-0.1 * scale, h.h - top) / (st.w * scale) : 0;
                     }
                     for (let j = 0; j < N; j++) for (let q = 0; q < N; q++) {
                         let most = -Infinity;
@@ -2138,6 +2158,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             let startAt = null, peek = 0, onSwitch = false;
             const onDown = e => {
                 swallow = false;
+                if (!raf) return;   // (not drawing yet)
                 if (editing) {   // a tap anywhere puts the bubble back
                     e.preventDefault();
                     e.stopPropagation();
@@ -2346,8 +2367,8 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             // at rest it draws 30 frames a second: nothing pressed, moved or changed for STILL ms, nothing on its way (the
             // entrance, a card going in, a drag, the head talking, the move to /fireworks). Its float and the room's waves
             // are slow enough; the next move or change brings it back to 60 at once
-            const STILL = 3000, born = performance.now();
-            let stirred = born, props = [];
+            const STILL = 3000;
+            let born = 0, stirred = 0, props = [];   // (`born`: the first frame)
             const stir = () => { stirred = performance.now(); };
             window.addEventListener('pointermove', onMove);
             for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'ds-press', 'dragover']) window.addEventListener(type, stir, { passive: true });
@@ -2406,7 +2427,9 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
             // adaptive quality: while frames come too slowly (two 1.5 s windows under 50/s) it steps the sharpness
             // down; with room to spare (three over 57/s) it steps back up. A step down that doesn't help (the
             // rate is capped, or the time goes elsewhere) is undone and not tried again; one needed soon after a step up
-            // makes that level the ceiling
+            // makes that level the ceiling. Not in the first GRACE ms: the entrance, the lid, the screens coming on and
+            // the page's own first work are no measure of the GPU (and a step is a stall itself: both canvases resized)
+            const GRACE = 3000;
             const sharp = sharpest();
             const levels = [sharp, Math.min(sharp, 1.5), Math.min(sharp, 1.25), 1].filter((r, i, all) => i === 0 || r !== all[i - 1]);
             let level = 0, ceiling = 0, floor = levels.length - 1, raised = -Infinity, probe = 0, slow = 0, fast = 0, frames = 0, since = 0;
@@ -2417,7 +2440,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 resize();
             };
             const govern = (now, gap) => {
-                if (gap > 250 || spin < 1) { frames = 0; since = now; return; }
+                if (gap > 250 || now - born < GRACE) { frames = 0; since = now; return; }
                 frames++;
                 if (now - since < 1500) return;
                 const fps = (frames * 1000) / (now - since);
@@ -2518,6 +2541,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         material.map.anisotropy = old.anisotropy;
                         material.map.flipY = false;
                         old.dispose();
+                        for (const r of [gl, pen]) r.initTexture(material.map);   // (now, not in the frame it comes up in)
                         c.plastic.color.set(L.game.cgb ? '#2a2a2e' : MODELS.dmg.cart);
                         // (one already in (the scene built again round it: Vite's hot reload) only gets its label)
                         if (c.state !== 'in') {
@@ -2733,9 +2757,9 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                         const g = mine && i === current ? A.device : t.group;
                         const show = browse && small > 0.5 && k === browseRow && g.visible ? clamp((small - 0.5) * 2) * clamp(crowd) : 0;
                         // eased (about a quarter of a second), so a row's names fade as the rows change
-                        const before = fades.get(label) ?? 0, seen = motion ? before + (show - before) * Math.min(1, dt * 12) : show;
-                        fades.set(label, seen);
-                        label.style.opacity = seen.toFixed(3);
+                        const before = fades.get(label) ?? 0, eased = motion ? before + (show - before) * Math.min(1, dt * 12) : show;
+                        const seen = Math.abs(show - eased) < 0.002 ? show : eased;
+                        if (seen !== before) { fades.set(label, seen); label.style.opacity = seen.toFixed(3); }   // (31 of them, every frame, otherwise)
                         if (seen < 0.002) return;
                         tmp.copy(g.position).setY(g.position.y - (P.shutHeight / 2) * g.scale.x - 0.12).project(camera);
                         const focus = 1 - clamp(Math.abs(rel));
@@ -2800,19 +2824,7 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 rise.copy(entry).addScaledVector(outward, 0.5).addScaledVector(front, 0.9);
 
                 // the cards; `dealt`: how long the work view has been calling them in
-                const drawFor = `${A.style === 'cart' ? A.name : 'ds'}`;
-                if (L.cardInfo !== drawn || drawFor !== drawnFor) {   // the language changed (the badge's "present"), or the console
-                    drawn = L.cardInfo;
-                    drawnFor = drawFor;
-                    for (const c of cards) {
-                        if (c.game || c.camera) continue;
-                        const { material } = c.label, old = material.map;
-                        material.map = cardFace(THREE, drawn[c.i], fonts, logos[c.i], A.style === 'cart' ? { brand: MODELS[A.name].brand, aspect: cartAspect } : {});
-                        material.map.anisotropy = old.anisotropy;
-                        material.map.flipY = old.flipY;
-                        old.dispose();
-                    }
-                }
+                relabel(false);
                 dealt = working && spin === 1 ? dealt + dt : 0;
                 raycaster.setFromCamera(ndc, camera);
                 hovered = !grab && pointer.inside ? cardUnder()?.card ?? null : null;
@@ -3186,18 +3198,9 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 if (ink !== inked) pen.domElement.style.visibility = ink ? '' : 'hidden';
                 inked = ink;
             };
-            let drawn = live.current.cardInfo;
-            raf = requestAnimationFrame(tick);
-            onReady?.(true);
-            // what isn't on screen yet, the cards, gets its shaders and textures ready now (on both canvases, with each one's
-            // lights), so the first one in view doesn't stall a frame. The tick puts them back where they belong
-            cardScene.traverse(o => { for (const key of ['map', 'bumpMap']) if (o.material?.[key]) for (const r of [gl, pen]) r.initTexture(o.material[key]); });
-            gl.compileAsync(cardScene, camera).catch(() => {});
-            for (const c of [...dsCards, ...(carts === dsCards ? [] : carts)]) penScene.add(c.group, c.shadow);
-            penScene.add(cable.group);
-            pen.compileAsync(penScene, camera).catch(() => {});
 
             cleanup = () => {
+                cleanup = () => {};
                 cancelAnimationFrame(raf);
                 observer.disconnect();
                 window.removeEventListener('resize', resize);
@@ -3232,6 +3235,45 @@ export default function Handheld({ top, bottom, open, talking, kinds, kind, pick
                 pen.dispose();
                 el.replaceChildren();
             };
+
+            // Before the first frame, while the page still says it's powering on: all of it gets ready on the GPU, so
+            // nothing stalls the first time it's seen (the entrance, the colours beside, the carousel's rows, the cards
+            // dealt in, a card over a screen, a sticker in hand, the cable). Compiled in the first frame they were in, the
+            // shaders alone held it for a third of a second, and each thing's first frame after it for 50 to 150 ms.
+            // The shaders first, all at once and off the main thread; then one frame of each canvas with everything in
+            // it, shown or not, a pixel's worth (scissored): a thing's first draw sends its buffers and textures and has
+            // the GPU build its pipeline. What the top canvas draws (the cards, the cable, the stickers) is lent to its
+            // scene for both: a shader is compiled for a scene's lights
+            const lent = new Map();
+            const lend = draw => {
+                for (const o of [...new Set([...dsCards, ...carts])].flatMap(c => [c.group, c.shadow]).concat(cable.group, stickers.map(st => st.group))) { lent.set(o, o.parent); penScene.add(o); }
+                const out = draw();
+                for (const [o, parent] of lent) parent ? parent.add(o) : o.removeFromParent();
+                return out;
+            };
+            // (in a render target the shaders are others: no tone mapping, linear colours)
+            const into = (target, draw) => { gl.setRenderTarget(target); const out = draw(); gl.setRenderTarget(null); return out; };
+            await Promise.all([
+                into(rt, () => gl.compileAsync(topScene, topCam)), into(bgTarget, () => gl.compileAsync(bgScene, bgCamera)),
+                ...[blitScene, scene, cardScene].map(it => gl.compileAsync(it, camera)), lend(() => pen.compileAsync(penScene, camera)),
+            ]).catch(() => {});
+            if (disposed) return cleanup();   // (gone meanwhile)
+            const bare = root => {
+                const was = [];
+                root.traverse(o => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+                return () => { for (const [o, visible, culled] of was) { o.visible = visible; o.frustumCulled = culled; } };
+            };
+            const once = (r, root, eye) => { const back = bare(root); r.render(root, eye); back(); };
+            into(rt, () => once(gl, topScene, topCam));
+            into(bgTarget, () => once(gl, bgScene, bgCamera));
+            for (const r of [gl, pen]) { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
+            for (const it of [blitScene, scene, cardScene]) once(gl, it, camera);
+            lend(() => once(pen, penScene, camera));
+            for (const r of [gl, pen]) { r.setScissorTest(false); r.clear(); }
+
+            born = stirred = last = performance.now();
+            raf = requestAnimationFrame(tick);
+            onReady?.(true);
         })().catch(() => !disposed && onFail?.(true)); // onReady and onFail should be stable, e.g. state setters
 
         return () => { disposed = true; cleanup(); };
