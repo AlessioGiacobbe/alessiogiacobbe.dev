@@ -119,9 +119,18 @@ units Chrome, at the edge of its precision, left the bottom screen out of some f
 Each <Screen>'s wrapper div is its "home" and must stay its only child (Handheld moves the node out and back).
 Layers, bottom to top: device canvas (WebGL: backdrop, consoles, cards), screens (DOM), top canvas (WebGL: depth-only device, a card over a screen).
 The top canvas is drawn only while a card is on it (`inked`); otherwise it's cleared once and left.
-The cards' shaders and textures are prepared on both canvases right after the first frame (`compileAsync`, `initTexture`), so the work view doesn't stall.
+Nothing is first drawn in the frame it's first seen in: before the first tick, while the chip still says "Powering on", every scene's
+shaders are compiled on both canvases (`compileAsync`, each scene with its own lights and render target; what the top canvas draws,
+cards, cable and stickers, is lent to its scene for it) and each canvas draws one frame of everything, shown or not, into a scissored
+pixel (buffers, textures and the GPU's pipelines are made at a thing's first draw). So a transition should make no program, texture,
+buffer or vertex array: anything new that comes in later (a label redrawn, a game's cartridge, a photo, the camera's model) gets
+`initTexture` / `compileAsync` on both renderers when it's made. The cards' labels are redrawn one a frame (`relabel`: the language,
+or the other Game Boy). `checkShaderErrors` is on in `yarn dev` only (it reads each shader's log back at its first use).
+Rays at a console by the hundred (placing the stickers at load, laying one down, turning it) go through `components/terrain.js`:
+its triangles sorted once into a grid across the rays' direction, then microseconds a ray (a Raycaster tries all 15 thousand
+triangles for each, a millisecond); `node scripts/check_terrain.mjs` checks it against one.
 Quality adapts (`govern` in the tick): under 50 fps it steps down the pixel ratio; it steps back up with room to spare,
-and undoes a step that didn't help (a capped rate).
+and undoes a step that didn't help (a capped rate). Not in the first 3 s (`GRACE`): the entrance says nothing of the GPU.
 Load, kept low (it runs all the time): both scenes draw about 60 frames a second at most (a tick sooner than 10 ms after the
 last returns: on a 120 Hz screen every other refresh), and 30 at rest (`still`: no pointer, wheel or key for 3 s, no prop
 change, nothing on its way: entrance, card swap, drag, talking head, the move to /fireworks; the adaptive quality doesn't
